@@ -19,7 +19,7 @@ description: >-
   invoke this skill in programmatic mode to get code implemented test-first.
 user-invocable: true
 metadata:
-  version: "1.7.0"
+  version: "1.7.1"
 ---
 
 # TDD — Test-Driven Development
@@ -99,7 +99,9 @@ Pick based on what's being asked, not on how the user phrased it:
 
 **Not this skill: bugfixes.** When the task is that existing behavior is *wrong* — an
 error, a wrong result, a regression — hand off to the debug skill rather than handling
-it here; diagnosis is a different discipline with its own workflow. If a bug surfaces
+it here; diagnosis is a different discipline with its own workflow. One exception: when
+`/work` hands over a bug whose cause is already known, there is nothing left to diagnose —
+the correct behaviour is a behaviour to add, starting with the test that fails for it. If a bug surfaces
 mid-cycle (a characterization test exposes one, or the user reports one while you
 work), flag it and let the user decide whether to divert — don't silently widen scope.
 
@@ -334,3 +336,7 @@ autonomously.
 
 **Programmatic mode**: don't commit at all. Leave the working tree as-is and report
 back — publication decisions belong to the caller.
+
+**Invoked by `/work`**, the one exception: commit each green cycle, tests and code
+together, as a checkpoint on the branch `/work` already opened, skip the offer above, and
+report back. `/work` reviews commits and owns the hand-over.

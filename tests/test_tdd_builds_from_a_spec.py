@@ -184,3 +184,26 @@ class TestTheShapesItRecognises:
         text = intake()
 
         assert "fall back to the Phase 1 interview" in text
+
+
+class TestWorkMayDriveIt:
+    """/work reviews commits, so code left in the working tree is code its
+    reviewer never sees. Programmatic mode alone forbids every commit."""
+
+    def test_each_green_cycle_is_committed_and_the_offer_is_skipped(self):
+        finishing = tdd().split("## Finishing")[1]
+
+        assert "**Invoked by `/work`**" in finishing
+        assert "commit each green cycle" in finishing
+        assert "skip the offer" in finishing
+
+    def test_the_intake_defers_to_that_rule(self):
+        assert "Invoked by `/work`" in intake()
+
+    def test_a_bug_with_a_known_cause_is_a_behaviour_to_add(self):
+        bugfixes = (
+            tdd().split("**Not this skill: bugfixes.**")[1].split("## Phase 1")[0]
+        )
+
+        assert "cause is already known" in bugfixes
+        assert "debug skill" in bugfixes
