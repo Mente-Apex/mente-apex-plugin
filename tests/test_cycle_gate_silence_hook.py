@@ -43,14 +43,21 @@ def prompt_at(moment, text="add partial payments"):
     return {**prompt(text), "timestamp": stamp}
 
 
-def tool_result():
+def tool_result(tool_use_id="t", **extra):
     """How the harness records a tool's output: a `user` entry that no person
     typed. It must not be mistaken for the start of a new turn."""
     return {
         "type": "user",
         "message": {
             "role": "user",
-            "content": [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}],
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": tool_use_id,
+                    "content": "ok",
+                    **extra,
+                }
+            ],
         },
     }
 
@@ -63,8 +70,13 @@ def assistant(*blocks, **extra):
     }
 
 
-def edit(path, tool="Edit"):
-    return {"type": "tool_use", "id": "t", "name": tool, "input": {"file_path": path}}
+def edit(path, tool="Edit", tool_use_id="t"):
+    return {
+        "type": "tool_use",
+        "id": tool_use_id,
+        "name": tool,
+        "input": {"file_path": path},
+    }
 
 
 def bash(command):
@@ -94,6 +106,8 @@ def decide(transcript_path, branch="tdd/partial-payments", environ=None, **paylo
     return cycle_gate_silence.decide(
         {"transcript_path": transcript_path, "cwd": "/repo", **payload},
         branch_of=lambda cwd: branch,
+        root_of=lambda cwd: Path("/repo"),
+        is_file=lambda path: True,
         environ=environ if environ is not None else {},
     )
 
@@ -135,7 +149,10 @@ class TestSilenceBlocks:
         root = Path("/Users/some one/plugin")
         monkeypatch.setattr(cycle_gate_silence, "PLUGIN_ROOT", root)
 
-        command = self._command_in(cycle_gate_silence._block_reason(["src/a.py"]))
+        reason = cycle_gate_silence._block_reason(
+            [Path("/repo/src/a.py")], Path("/repo")
+        )
+        command = self._command_in(reason)
 
         assert command[1] == str(root / "bin" / "mente-python")
 
@@ -173,6 +190,76 @@ class TestSilenceBlocks:
         )
 
         assert decision.blocks
+
+
+class TestOnlyAnEditThatHappenedHereCounts:
+    def test_an_edit_the_operator_rejected_is_not_an_edit(self, transcript):
+        decision = decide(
+            transcript(
+                prompt(), assistant(edit("src/a.py")), tool_result(is_error=True)
+            )
+        )
+
+        assert not decision.blocks
+
+    def test_a_failed_edit_does_not_excuse_the_one_that_succeeded(self, transcript):
+        decision = decide(
+            transcript(
+                prompt(),
+                assistant(edit("src/a.py", tool_use_id="first")),
+                tool_result("first", is_error=True),
+                assistant(edit("src/b.py", tool_use_id="second")),
+                tool_result("second"),
+            )
+        )
+
+        assert decision.blocks
+        assert "src/b.py" in decision.reason
+        assert "src/a.py" not in decision.reason
+
+    @pytest.mark.parametrize("path", ["/tmp/scratch.py", "../other/a.py"])
+    def test_a_file_outside_the_repository_is_not_its_business(self, transcript, path):
+        assert not decide(transcript(prompt(), assistant(edit(path)))).blocks
+
+    def test_an_absolute_path_inside_the_repository_is(self, transcript):
+        assert decide(transcript(prompt(), assistant(edit("/repo/src/a.py")))).blocks
+
+    def test_a_file_that_is_gone_has_nothing_to_measure(self, transcript):
+        decision = cycle_gate_silence.decide(
+            {
+                "transcript_path": transcript(prompt(), assistant(edit("src/a.py"))),
+                "cwd": "/repo",
+            },
+            branch_of=lambda cwd: "tdd/x",
+            root_of=lambda cwd: Path("/repo"),
+            is_file=lambda path: False,
+            environ={},
+        )
+
+        assert not decision.blocks
+
+    def test_a_line_separator_inside_a_string_does_not_split_the_entry(self, tmp_path):
+        """U+2028 is legal inside a JSON string; `str.splitlines` breaks on it."""
+        entries = [prompt(), assistant(say("one\u2028two"), edit("src/a.py"))]
+        path = tmp_path / "session.jsonl"
+        path.write_text(
+            "\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries),
+            encoding="utf-8",
+        )
+
+        assert decide(str(path)).blocks
+
+    def test_every_suffix_it_names_is_one_the_probe_can_measure(self):
+        lizard_languages = pytest.importorskip("lizard_languages")
+        readable = {
+            f".{suffix}".lower()
+            for language in lizard_languages.languages()
+            for suffix in language.ext
+        }
+
+        assert readable >= cycle_gate_silence._MEASURABLE_SUFFIXES
+        assert {".mjs", ".cjs", ".cxx"} <= cycle_gate_silence._MEASURABLE_SUFFIXES
+        assert "NotebookEdit" not in cycle_gate_silence._FILE_WRITING_TOOLS
 
 
 class TestAnAnswerOfAnyKindPasses:
@@ -241,6 +328,8 @@ class TestCodeWrittenThroughBashIsNotInvisible:
         return cycle_gate_silence.decide(
             {"transcript_path": transcript_path, "cwd": "/repo", **payload},
             branch_of=lambda cwd: "tdd/partial-payments",
+            root_of=lambda cwd: Path("/repo"),
+            is_file=lambda path: True,
             written_since=lambda cwd, moment: (
                 None if written is None else list(written)
             ),
@@ -478,14 +567,15 @@ def run_main(monkeypatch, capsys, stdin_text, branch="tdd/x"):
 
 class TestTheProcessContract:
     def test_a_block_is_a_decision_on_stdout_with_exit_zero(
-        self, transcript, monkeypatch, capsys
+        self, transcript, monkeypatch, capsys, tmp_path
     ):
         """Not exit code 2. Claude Code downgrades a Stop hook's exit 2 to a
         non-blocking error when stderr looks like a missing script, so the
         documented JSON decision is the form that cannot be misread."""
+        (tmp_path / "a.py").write_text("x = 1\n")
         payload = {
-            "transcript_path": transcript(prompt(), assistant(edit("src/a.py"))),
-            "cwd": "/repo",
+            "transcript_path": transcript(prompt(), assistant(edit("a.py"))),
+            "cwd": str(tmp_path),
         }
 
         exit_code, output = run_main(monkeypatch, capsys, json.dumps(payload))
@@ -607,6 +697,46 @@ class TestWhatTheShellWroteIsReadFromGit:
 
         assert cycle_gate_silence.files_written_since(str(repo), 0) == []
 
+    def test_older_commits_that_were_only_replayed_are_not(self, repo):
+        """A rebase rewrites the committer date and the file, never the author
+        date. The code is not this turn's work."""
+        moment = time.time() - 60
+        self._write(repo / "src" / "a.py", moment + 30)
+        run("git", "add", "-A", cwd=repo)
+        old = f"@{int(moment) - 86400} +0000"
+        run("git", "commit", "-m", "last week", f"--date={old}", cwd=repo)
+
+        assert cycle_gate_silence.files_written_since(str(repo), moment) == []
+
+    def test_a_relative_diff_setting_does_not_hide_committed_files(self, repo):
+        moment = time.time() - 60
+        self._write(repo / "src" / "a.py", moment + 30)
+        (repo / "docs").mkdir()
+        run("git", "add", "-A", cwd=repo)
+        run("git", "commit", "-m", "green", cwd=repo)
+        run("git", "config", "diff.relative", "true", cwd=repo)
+
+        written = cycle_gate_silence.files_written_since(str(repo / "docs"), moment)
+
+        assert written == ["src/a.py"]
+
+    def test_git_is_asked_without_taking_the_operators_index_lock(
+        self, repo, monkeypatch
+    ):
+        environments = []
+        real_run = subprocess.run
+
+        def recording_run(*arguments, **options):
+            environments.append(options.get("env") or {})
+            return real_run(*arguments, **options)
+
+        monkeypatch.setattr(cycle_gate_silence.subprocess, "run", recording_run)
+        cycle_gate_silence.current_branch(str(repo))
+        cycle_gate_silence.files_written_since(str(repo), 0)
+
+        assert len(environments) == cycle_gate_silence.MOST_GIT_CALLS_PER_STOP
+        assert {found.get("GIT_OPTIONAL_LOCKS") for found in environments} == {"0"}
+
     def test_paths_resolve_from_a_subdirectory(self, repo):
         moment = time.time() - 60
         self._write(repo / "src" / "a.py", moment + 30)
@@ -651,9 +781,7 @@ class TestTheShippedDeclaration:
 
         assert "merged_branch.py" in json.dumps(declaration["hooks"]["SessionStart"])
 
-    @pytest.mark.parametrize(
-        "tool_call", [edit("src/a.py"), bash("printf 'x = 1' > a.py")]
-    )
+    @pytest.mark.parametrize("tool_call", [edit("a.py"), bash("printf 'x = 1' > a.py")])
     def test_the_declared_command_blocks_a_silent_cycle_end_to_end(
         self, repo, transcript, tool_call
     ):
