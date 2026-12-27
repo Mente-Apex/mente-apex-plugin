@@ -69,6 +69,12 @@ class TestItSizesTheWorkAndSaysWhy:
         hand_over = SKILL.read_text(encoding="utf-8").split("## 6. Hand over")[1]
         assert len(re.findall(r"^Size  ", hand_over, re.MULTILINE)) == 2
 
+    def test_the_profile_line_waits_for_the_size_line(self):
+        """Stage 0 runs first, so its one line of output has to be held back."""
+        prose = _prose(SKILL)
+        assert "print the file's path and the proof command in one line" in prose
+        assert "right after the size line" in prose
+
     def test_small_work_has_its_own_summary(self):
         """The full block asks for a spec, criteria and a reviewer, none of
         which small work has."""
