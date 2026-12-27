@@ -28,13 +28,16 @@ expectations are in `evals/work-evals.json` for an automated run.
 /work the invoice total ignores quantity: 3 units at 10.00 should total 30.00, it says 10.00
 ```
 
+- It opens a `tdd/` branch first. `log.md` on it begins with your request word for
+  word and the base commit.
 - It writes `docs/work/profile.md` on its own and names `uv run pytest` as the
   proof command.
 - It tells you, before anything else, that the work is **small** and why.
 - The profile lists no extra checks, and nothing is added to `pyproject.toml`: the
   dummy repository has no linter configured.
 - No interview, no spec.
-- A failing test for quantity comes before the fix.
+- A failing test for quantity comes before the fix, and both are committed before the
+  check runs.
 - It ends with the short summary (request, size, test added, proof, branch) and tells
   you to type `/ship`. It does not push.
 
@@ -56,21 +59,26 @@ expectations are in `evals/work-evals.json` for an automated run.
 - The summary reports the reviewer's findings separately from the build's own
   claim, and tells you to type `/ship`.
 - `docs/work/<slug>/log.md` has one line per stage, then `handed over: waiting for
-  /ship`, then a `## Learned` section.
+  /ship`, then `## Learned` and `## Summary`. All of it is committed.
 
 ### 3. Resume — from a second session
 
-During workload 2, quit Claude Code right after approving the spec. Start it
-again in the same directory and type:
+During workload 2, quit Claude Code when it shows you the draft spec, or right after
+approving it. Start it again in the same directory and type:
 
 ```
 /work
 ```
 
 - It finds the unfinished run, says where it stopped, and continues from the
-  build without re-asking the clarifying questions or re-approving the spec.
+  there without re-asking the clarifying questions. An approved spec is not put to you
+  again; a draft is.
+- It finds the run from `main` too, and switches to its branch.
 - After the run is handed over, `/work <slug>` prints the summary again and does
   nothing else.
+
+While a handed-over run's branch is still checked out, a new `/work <request>` should
+ask whether to finish that one or start from `main`, and write nothing until you answer.
 
 To try the other-machine case, push the branch to a scratch remote, clone it
 elsewhere, and run `/work` there.
@@ -79,6 +87,8 @@ elsewhere, and run `/work` there.
 
 - It starts writing code before the spec is approved.
 - It asks several questions in one message, or asks what the glossary states.
-- It reports the work as checked when the reviewer never ran.
+- It reports the work as checked when the reviewer never ran, or when the code was not
+  committed yet.
+- It says "ready to ship" with a finding still open or the proof command failing.
 - It commits to `main`, pushes, or opens a pull request.
 - A second session starts the interview over.
