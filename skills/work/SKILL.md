@@ -70,7 +70,9 @@ the operator may add any of the three by hand.
   the way are a question, not something to stash), read its `log.md`, and its
   `spec.md` if it has one, say in one line where the run stopped, and continue from
   there as below.
-- **With no argument and several unfinished runs:** list them and ask which.
+- **The argument answers what an unfinished run is waiting for**, such as approving its
+  spec or settling an open finding: the same, with that as the operator's answer.
+- **Several unfinished runs could be meant:** list them and ask which.
 - **With no argument and none unfinished:** say so and stop.
 - **The argument names a finished slug:** say that it was already handed over (or
   shipped, or abandoned), print its summary again and stop. The log keeps it under
