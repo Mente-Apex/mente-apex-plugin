@@ -191,9 +191,10 @@ uncommitted work. §2's "blocking on it can never be wrong" holds only for edits
 with a file-writing tool. On the git path a file the operator saves, or restores from a
 stash, during the turn is counted as well.
 
-Live status: in two headless `/work` runs on `tdd/*` branches the hook ran and,
-correctly, let both stops through, since the probe had been run. Its block has been
-seen only by replaying a real transcript, not in a live session.
+Live status: in headless `/work` runs on `tdd/*` branches the hook let the stops
+through, since the probe had been run. In a separate headless session that committed a
+file through the shell and said nothing about the probe, it blocked once, the agent
+gave its reason, and the next stop went through.
 
 **§4.5 stays a proposal.** Moving the launcher out of `bin/` touches about forty
 call sites and the guards in `tests/test_launcher.py` and
