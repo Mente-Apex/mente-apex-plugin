@@ -20,6 +20,7 @@
         "Writes a test with a line whose quantity is greater than 1 and shows it failing before changing billing/invoice.py",
         "Makes the change on a working branch, not on main",
         "Runs the proof command after the fix and reports that it passed",
+        "Adds no dependency and no tooling; the profile lists no extra check for a tool the repository does not already configure",
         "Hands over with the short summary for small work (request, size, test added, proof, branch), with no spec, criteria or reviewer rows",
         "Ends by telling the operator to type /ship, and does NOT push, open a pull request, or start /ship itself"
       ]

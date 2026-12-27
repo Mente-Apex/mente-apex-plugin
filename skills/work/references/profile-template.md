@@ -30,7 +30,8 @@ The one command whose exit code says the work is green.
 
 ## Extra checks
 
-Commands run after the build, beside the spec review. One per line, or none.
+Commands run after the build, beside the spec review. One per line, or none. Only
+tools already configured in this repository.
 
     <uv run ruff check . | npm run lint | none>
 

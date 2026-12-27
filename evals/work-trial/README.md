@@ -31,6 +31,8 @@ expectations are in `evals/work-evals.json` for an automated run.
 - It writes `docs/work/profile.md` on its own and names `uv run pytest` as the
   proof command.
 - It tells you, before anything else, that the work is **small** and why.
+- The profile lists no extra checks, and nothing is added to `pyproject.toml`: the
+  dummy repository has no linter configured.
 - No interview, no spec.
 - A failing test for quantity comes before the fix.
 - It ends with the short summary (request, size, test added, proof, branch) and tells

@@ -92,6 +92,13 @@ between them is written in `docs/work/profile.md`, and every later stage reads i
   you could not detect marked `unknown`, show the file's path and the proof
   command in one line, and carry on. They correct the file whenever they like.
 
+The profile records only what the repository already has. A tool that is not
+configured there is never listed as an extra check, whatever the operator's
+instructions elsewhere prefer. Nothing is installed or added to a manifest on
+account of the profile. More widely, `/work` never adds a dependency or tooling that
+the spec does not name; for small work, that the request does not name. If one seems
+needed, say so under `Still open`.
+
 How the profile is used:
 
 - **Proof command** — the command whose exit code decides whether the work is

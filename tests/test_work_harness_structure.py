@@ -272,6 +272,23 @@ class TestItAdaptsToTheRepositoryItRunsIn:
         ):
             assert heading in template
 
+    def test_the_profile_records_only_what_the_repository_already_has(self):
+        """The second live run listed ruff and black as extra checks in a
+        repository with neither, then installed both to satisfy the list."""
+        prose = _prose(SKILL)
+        assert "only what the repository already has" in prose
+        assert "never listed as an extra check" in prose
+        assert "Nothing is installed" in prose
+
+    def test_the_template_carries_the_same_rule(self):
+        assert "already configured" in _prose(self.PROFILE_TEMPLATE)
+
+    def test_no_dependency_is_added_that_the_spec_does_not_name(self):
+        assert (
+            "never adds a dependency or tooling that the spec does not name"
+            in _prose(SKILL)
+        )
+
     def test_the_repositorys_own_instructions_outrank_the_profile(self):
         assert "CLAUDE.md" in _prose(SKILL)
         assert "wins" in _prose(SKILL)
