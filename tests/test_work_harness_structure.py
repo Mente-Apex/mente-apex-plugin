@@ -120,6 +120,16 @@ class TestTheOperatorIsAskedAtTwoPointsOnly:
     def test_nothing_is_built_before_the_spec_is_approved(self):
         assert "Do not start the build until the spec is approved" in _prose(SKILL)
 
+    def test_the_spec_stays_a_draft_until_the_operator_has_answered(self):
+        """The first live run wrote the spec already marked approved."""
+        prose = _prose(SKILL)
+        assert "`Status: draft`" in prose
+        assert "end your turn" in prose
+        assert "in a later turn" in prose
+
+    def test_an_assumed_approval_is_not_an_approval(self):
+        assert "simulated or assumed approval is not an approval" in _prose(SKILL)
+
     def test_the_second_approval_is_the_operator_typing_ship(self):
         """`/ship` cannot be started by the model, by its own frontmatter.
         That is the approval: nothing leaves the machine unless a person
@@ -183,10 +193,29 @@ class TestARunCanStopAndResume:
     def test_every_stage_ends_with_a_line_in_the_log(self):
         assert "one line to `log.md`" in _prose(SKILL)
 
+    def test_the_line_is_written_when_the_stage_ends_not_in_a_batch(self):
+        """A log caught up at the end says nothing about where a run stopped."""
+        assert "before starting the next" in _prose(SKILL)
+
     def test_a_new_session_reads_the_log_before_anything_else(self):
         prose = _prose(SKILL)
         assert "## Resuming" in SKILL.read_text(encoding="utf-8")
-        assert "last line" in prose
+        assert "read its `log.md`" in prose
+
+    def test_a_finished_run_is_recognised_by_a_line_the_skill_writes(self):
+        """Resuming once looked for `shipped` as the last line. Nothing wrote
+        it, and `## Learned` came after, so every run looked unfinished."""
+        resuming, stages = _prose(SKILL).split("## 0. Know the repository")
+        for marker in ("`handed over`", "`shipped`", "`abandoned`"):
+            assert marker in resuming
+        assert "anywhere in the log" in resuming
+        assert "handed over: waiting for /ship" in stages.split("## 6. Hand over")[1]
+
+    def test_a_run_already_handed_over_only_repeats_its_summary(self):
+        assert "print its summary again and stop" in _prose(SKILL)
+
+    def test_a_new_request_is_not_taken_for_a_resume(self):
+        assert "with no argument" in _prose(SKILL)
 
     def test_what_the_check_found_is_kept_for_next_time(self):
         assert "## Learned" in _prose(SKILL)

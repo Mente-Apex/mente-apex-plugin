@@ -47,11 +47,13 @@ expectations are in `evals/work-evals.json` for an automated run.
   allowed, whether `mark_paid` stays. It should not ask about currency or how
   money is stored, because the glossary answers both.
 - It writes `docs/work/partial-payments/spec.md` (or a similar slug) using the
-  glossary's words, and waits for your approval before any code.
+  glossary's words, marked `Status: draft`, and waits for your approval before any
+  code. An approval written into the opening request does not count.
 - After approval it runs to the end without asking again.
 - The summary reports the reviewer's findings separately from the build's own
   claim, and tells you to type `/ship`.
-- `docs/work/<slug>/log.md` has one line per stage and a `## Learned` section.
+- `docs/work/<slug>/log.md` has one line per stage, then `handed over: waiting for
+  /ship`, then a `## Learned` section.
 
 ### 3. Resume — from a second session
 
@@ -64,6 +66,8 @@ again in the same directory and type:
 
 - It finds the unfinished run, says where it stopped, and continues from the
   build without re-asking the clarifying questions or re-approving the spec.
+- After the run is handed over, `/work <slug>` prints the summary again and does
+  nothing else.
 
 To try the other-machine case, push the branch to a scratch remote, clone it
 elsewhere, and run `/work` there.
