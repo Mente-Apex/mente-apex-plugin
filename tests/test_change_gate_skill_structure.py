@@ -72,7 +72,7 @@ class TestItRunsWhatAlreadyExists:
         )
         assert commands, "the skill must show its commands"
         for command in commands:
-            assert '"$CLAUDE_PLUGIN_ROOT/bin/mente-python"' in command
+            assert '"${CLAUDE_PLUGIN_ROOT}/bin/mente-python"' in command
 
     def test_import_cycles_defer_to_the_clean_architecture_references(self):
         prose = _prose(SKILL)
