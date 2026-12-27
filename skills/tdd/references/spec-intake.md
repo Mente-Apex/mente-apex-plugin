@@ -128,4 +128,5 @@ trace.
   person asks in this session. Writing to a tracker is outward-facing, the same as a
   push: offer it, with the trace table as the comment body, and wait for the yes.
 - Then the skill's ordinary finish: offer the commit and the PR through `/ship`;
-  never auto-publish.
+  never auto-publish. Invoked by `/work`, follow the skill's rule for that instead:
+  checkpoint commits, no offer.

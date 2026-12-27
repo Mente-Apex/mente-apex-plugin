@@ -1,7 +1,7 @@
 {
   "skill_name": "tdd",
   "reviewed_against_skill_versions": {
-    "tdd": "1.7.0"
+    "tdd": "1.7.1"
   },
   "evals": [
     {
