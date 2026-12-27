@@ -100,7 +100,8 @@ rebase-merges rewrite commits and are invisible to the local ancestor check.
 
 **Stop — cycle-gate silence check.** On a `tdd/*` working branch, when a turn edited source
 files and is about to end without the complexity probe having run and without a word about
-why, the agent is sent back once to run it or to say why there is no output. It never reads
+why, the agent is sent back once to run it or to say why there is no output. Files written
+through the shell count too: git is asked what changed since the turn began. It never reads
 the numbers: a probe run of any status passes, and so does one sentence that mentions the
 probe. It is silent on every other branch, never blocks the same stop twice, and lets the stop
 through on anything it cannot read. Set `MENTE_APEX_CYCLE_GATE_HOOK=off` to disable it.
