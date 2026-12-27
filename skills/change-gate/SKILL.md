@@ -60,7 +60,7 @@ when a spec was named, because both take a while and neither depends on the othe
 ### 1. Complexity of the changed functions
 
 ```bash
-sh "$CLAUDE_PLUGIN_ROOT/bin/mente-python" "$CLAUDE_PLUGIN_ROOT/scripts/complexity_probe.py" --scope merge-base --json
+sh "${CLAUDE_PLUGIN_ROOT}/bin/mente-python" "${CLAUDE_PLUGIN_ROOT}/scripts/complexity_probe.py" --scope merge-base --json
 ```
 
 Report the status the payload carries, and the three functions with the highest
@@ -69,7 +69,7 @@ complexity and the three longest. No function is "over" anything.
 ### 2. Mutation testing on the diff
 
 ```bash
-sh "$CLAUDE_PLUGIN_ROOT/bin/mente-python" "$CLAUDE_PLUGIN_ROOT/scripts/mutation_gate.py" --scope merge-base
+sh "${CLAUDE_PLUGIN_ROOT}/bin/mente-python" "${CLAUDE_PLUGIN_ROOT}/scripts/mutation_gate.py" --scope merge-base
 ```
 
 On by default: a surviving mutant in code written an hour ago is the cheapest

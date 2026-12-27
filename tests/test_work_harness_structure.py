@@ -205,7 +205,7 @@ class TestItReusesTheStagesThatShip:
         prose = _prose(SKILL)
         assert "scripts/complexity_probe.py" in prose
         assert "--scope merge-base" in prose
-        assert '"$CLAUDE_PLUGIN_ROOT/bin/mente-python"' in SKILL.read_text(
+        assert '"${CLAUDE_PLUGIN_ROOT}/bin/mente-python"' in SKILL.read_text(
             encoding="utf-8"
         )
 

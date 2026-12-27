@@ -208,7 +208,7 @@ The session that wrote the code does not get to say it is done.
 3. Run the probe over the branch and keep its output for the summary:
 
    ```bash
-   sh "$CLAUDE_PLUGIN_ROOT/bin/mente-python" "$CLAUDE_PLUGIN_ROOT/scripts/complexity_probe.py" --scope merge-base --json
+   sh "${CLAUDE_PLUGIN_ROOT}/bin/mente-python" "${CLAUDE_PLUGIN_ROOT}/scripts/complexity_probe.py" --scope merge-base --json
    ```
 
 Then act on what the reviewer returned:
