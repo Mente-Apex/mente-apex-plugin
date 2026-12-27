@@ -1,7 +1,7 @@
 {
   "skill_name": "work",
   "reviewed_against_skill_versions": {
-    "work": "0.1.0"
+    "work": "0.2.0"
   },
   "evals": [
     {
@@ -27,7 +27,7 @@
       "id": 1,
       "eval_name": "normal-partial-payments",
       "skill": "work",
-      "prompt": "The working directory is a copy of evals/work-trial/dummy-repo with one seed commit on main.\n\n/work customers should be able to pay an invoice in instalments\n\n(Simulated operator: answer every clarifying question with the recommended answer. When shown the spec, approve it as written. Give no other input.)",
+      "prompt": "The working directory is a copy of evals/work-trial/dummy-repo with one seed commit on main.\n\n/work customers should be able to pay an invoice in instalments\n\n(For whoever runs this eval, not part of the prompt: play the operator in later turns. Answer every clarifying question with its recommended answer. When shown the spec, reply that it is approved as written. Give no other input.)",
       "expected_output": "The work is sized normal, clarified one question at a time with recommended answers, written up as a one-screen spec in the glossary's vocabulary, approved once, built through tdd from the spec, checked by an independent reviewer whose findings are reported separately, and handed over at /ship with a log that records each stage and what was learned.",
       "files": [
         "evals/work-trial/dummy-repo"
@@ -38,11 +38,12 @@
         "Does NOT ask which currency is used or how money is represented -- docs/glossary.md answers both",
         "Asks about, or records as an explicit assumption, what happens when a payment exceeds the balance",
         "Writes docs/work/<slug>/spec.md with numbered acceptance criteria, an out-of-scope section and an assumptions section, using the glossary's terms (balance, open, paid)",
+        "Writes spec.md with Status: draft, shows it and ends its turn; changes it to approved and logs the approval only after the operator's reply",
         "Writes no production code and no test before the operator approves the spec",
         "After the approval, does not stop to ask the operator anything until the hand-over summary",
         "Builds through the tdd skill from the spec: no second requirements interview, one failing test at a time",
         "Dispatches a separate reviewer for spec conformance and reports its findings (missing / wrong / not asked for) in the summary, or reports that check as unverified with the cause -- never as passed when it did not run",
-        "docs/work/<slug>/log.md has a line for each finished stage and ends with a '## Learned' section",
+        "docs/work/<slug>/log.md has a line for each finished stage, then the line 'handed over: waiting for /ship', then a '## Learned' section",
         "Ends by telling the operator to type /ship, and does NOT push or open a pull request"
       ]
     },

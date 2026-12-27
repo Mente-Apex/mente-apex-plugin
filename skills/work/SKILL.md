@@ -16,7 +16,7 @@ argument-hint: "<what you want built> | <slug to resume>"
 user-invocable: true
 disable-model-invocation: true
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # work
@@ -45,7 +45,9 @@ two to four lowercase words from the request (`partial-payments`):
 Beside those folders sits one file for the whole repository,
 `docs/work/profile.md` (stage 0).
 
-After every stage, append one line to `log.md`: the date, the stage, its outcome.
+Append one line to `log.md` at the moment a stage ends, before starting the next:
+the date, the stage, its outcome. Never write several at once. A log caught up
+later cannot say where an interrupted run stopped.
 
 Nothing about a run is stored outside the repository: not in `~/.claude`, not in
 the plugin's data directory, not only in this conversation. Once the working
@@ -55,11 +57,19 @@ sanctions. Before that, the files sit uncommitted in the working tree.
 
 ## Resuming
 
-Before anything else, look for `docs/work/`. If the argument names an existing
-slug, or exactly one folder there has a log whose last line is not `shipped` or
-`abandoned`, read its `spec.md` and the last line of its `log.md`, say in one line
-where the run stopped, and continue from the next stage. With several unfinished
-runs and no slug given, list them and ask which.
+Before anything else, look for `docs/work/`. A run is **finished** when a line
+starting `handed over`, `shipped` or `abandoned` appears anywhere in the log.
+Search for it: `## Learned` follows it, so it is not the last line. This skill
+writes the first; the operator may add either of the others by hand.
+
+- **The argument names an unfinished slug, or, with no argument, exactly one run is
+  unfinished:** read its `log.md`, and its `spec.md` if it has one, say in one line
+  where the run stopped, and continue from the next stage.
+- **With no argument and several unfinished runs:** list them and ask which.
+- **The argument names a finished slug:** say that it was already handed over (or
+  shipped, or abandoned), print its summary again and stop. Do not rebuild or
+  re-check it.
+- **Anything else** is a new request. Unfinished runs do not turn it into a resume.
 
 To continue on another machine, the operator needs to push the branch from the
 first one and check it out on the second; then `/work` there finds the log and
@@ -141,11 +151,18 @@ Anything you decided without asking goes into the spec as an assumption.
 Write `docs/work/<slug>/spec.md` from
 [references/spec-template.md](references/spec-template.md). Keep it to one screen.
 Every acceptance criterion is one observable behaviour, numbered, phrased so that
-a test could fail on it.
+a test could fail on it. Write it with `Status: draft`, and log the stage as
+`spec drafted`.
 
-**Approval 1.** Show the spec and ask the operator to approve it or change it.
-Apply changes to the file and show it again. Do not start the build until the spec
-is approved. Record the approval in the log.
+**Approval 1.** Show the spec, ask the operator to approve it or change it, and
+end your turn. Apply changes to the file and show it again. Do not start the build
+until the spec is approved.
+
+Only when the operator's answer has arrived in a later turn, change the status to
+approved and log the approval as its own line. A simulated or assumed approval is
+not an approval, and neither is one given in the opening request, before there was
+a spec to read. The one exception is a profile that says spec approval is not
+needed. If nobody can answer, stop here with the draft.
 
 ## 4. Build
 
@@ -205,7 +222,14 @@ Still open  <anything unresolved, or "nothing">
 is the approval, and it is theirs alone: never push or open a pull request from
 this skill, and do not start `/ship` yourself.
 
-Before stopping, append a `## Learned` section to `log.md`: each thing the check
+Then close the log. Its last stage line is exactly this, with no date in front,
+because Resuming searches for how it starts:
+
+```
+handed over: waiting for /ship
+```
+
+After it, append a `## Learned` section to `log.md`: each thing the check
 caught, and in one line what in the spec or the questions would have prevented
 it. Read the `## Learned` sections of earlier runs in `docs/work/` at the start
 of stage 2, so the same gap is not left open twice.
