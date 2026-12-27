@@ -18,23 +18,43 @@ Private Claude Code plugin — Mente Apex business utilities **and** Claude conf
 |-------|---------|-------------|
 | ship | `/ship` | Branch (if on main) → commit (Conventional Commits) → push → open PR, with one confirmation before anything goes public |
 | release | `/release` | Cut and publish a version: gate → stamp → build → tag → publish → verify-install. Build adapters (`python/uv`, `python/uv-nobuild`, plus `typescript/npm`, `java/maven`, `java/gradle` and `rust/cargo` stubs) and distribution adapters (`distributions/claude-plugin`, plus `distributions/npm-registry`, `distributions/maven-central`, `distributions/crates-io` and `distributions/oci-image` stubs) supply the commands on two independent axes; the core names neither, so a new target or a new shipping shape is a new file. Refuses a dirty tree, a red gate, a second hardcoded version literal, or an artifact that does not match the declared pattern. Exactly one confirmation, immediately before anything leaves the machine |
-| **code-quality** | `/code-quality [path]` | **Umbrella full audit** — runs all five review lenses (clean-architecture, ddd-analyze, solid, gof, clean-code) in one parallel pass and merges them into a single deduplicated Critical/Major/Minor report (a smell two lenses both see is filed once, at the right altitude), then hands that report to the same human decision-gate and TDD apply engine each lens uses. Scopes and baselines the tree once instead of five times. Each lens still runs standalone |
+| **code-quality** | `/code-quality [path]` | **Umbrella full audit** — runs all seven review lenses (clean-architecture, ddd-analyze, solid, gof, clean-code, test-quality, acceptance-quality) in one parallel pass and merges them into a single deduplicated Critical/Major/Minor report (a smell two lenses both see is filed once, at the right altitude), then hands that report to the same human decision-gate and TDD apply engine each lens uses. Scopes and baselines the tree once instead of seven times. Each lens still runs standalone |
 | clean-code | `/clean-code` | Clean-code standard for the repo — ranked principles (with the places they should bend) that guide Claude when writing code here, and drive read-only reviews with `file:line` + severity when checking a diff or PR |
 | solid | `/solid [path]` | SOLID analysis & guided refactor: analyzer drafts findings → independent reviewer verifies and writes a tiered refactor plan (Critical/Major/Minor) → after human sign-off, an implementer applies recs one at a time with the full test suite run after each change |
-| tdd | `/tdd` | Test-driven development: strict red-green-refactor (one test at a time) with a requirements interview up front; feature + legacy-code modes (characterization pins before touching untested code), Python/pytest and TypeScript/Vitest (Jest-compatible) adapters, refactor handoffs to `/clean-code` and `/solid`. Other skills can invoke it programmatically to get code built test-first. Bugs are out of scope (they belong to a debug skill) |
+| tdd | `/tdd` | Test-driven development: strict red-green-refactor (one test at a time) with a requirements interview up front, or built straight from a written spec or ticket (`/tdd #142`, `/tdd SPEC.md`) with every acceptance criterion traced to a test; feature + legacy-code modes (characterization pins before touching untested code), Python/pytest and TypeScript/Vitest (Jest-compatible) adapters, refactor handoffs to `/clean-code` and `/solid`. Other skills can invoke it programmatically to get code built test-first. Bugs are out of scope (they belong to a debug skill) |
 | gof | `/gof [path]` | Gang of Four pattern analysis & guided refactor: analyzer detects + grades existing patterns (A–F) and proposes where unimplemented patterns genuinely help → independent reviewer verifies, tiers (Critical/Major/Minor) and cross-references `/solid` → after sign-off, approved changes are applied through the TDD refactor engine, suite green after each. Produces a Markdown report + self-contained HTML preview in `gof-reports/` |
 | clean-architecture | `/clean-architecture [path]` | Clean Architecture component/dependency audit: analyzer checks the Dependency Rule and component principles (ADP/SDP/SAP, REP/CCP/CRP) → independent reviewer verifies and tiers findings (Critical/Major/Minor) → after sign-off, approved changes are applied through the TDD refactor engine, suite green after each. Audit-first (no build mode); degrades gracefully without a graph tool (`grimp`/`import-linter` for Python, `dependency-cruiser`/`madge` for TS) |
+| ddd | `/ddd` | Domain-Driven Design in two modes. **Design**: model a new domain (ubiquitous language, bounded contexts, aggregates), gate it for sign-off, then drive `/tdd` to build it innermost-out. **Analyze**: review existing code through a DDD lens (anemic model, logic stranded in controllers or ORM models, missing ports) into a tiered report plus a reverse-engineered `docs/domain` proposal — report-only |
+| test-quality | `/test-quality [path]` | Test-suite audit: structure, craft, mocking strategy and stale-test tending. A test nominated for deletion has to be proven dead (coverage non-regression plus the mutation gate) before it goes |
+| acceptance-quality | `/acceptance-quality [path]` | Acceptance-suite audit — the Gherkin/acceptance layer a human actually reads: spec-as-spec, implementation leakage, domain coverage, step-definition duplication, prose consistency. Audit-only; auto-skips when the repo has no such suite |
 
 > **Convention for code-modifying skills** ([docs/git-convention.md](docs/git-convention.md)):
 > a `<skill>/<slug>` working branch is opened before the first edit, and at the end the
 > skill *offers* — never auto-runs — a commit + PR (typically by handing off to `/ship`).
 > `/solid`, `/gof`, and `/clean-architecture` apply their changes through `/tdd`'s programmatic refactor job and cross-reference each other via `docs/lens-overlap.md`.
-> `/code-quality` is the umbrella that runs all five lenses at once and consolidates their reports; the five remain individually invokable.
+> `/code-quality` is the umbrella that runs all seven lenses at once and consolidates their reports; each remains individually invokable.
 
 > `/ship` and `/release` are complementary and never overlap: `/ship` owns commit → push →
 > open PR and never touches a version; `/release` owns the version, the tag, and everything
 > outward-facing, and never opens or merges a PR. Both resolve the remote and default
 > branch through [docs/git-remote-resolution.md](docs/git-remote-resolution.md).
+
+### Building from a spec
+
+`/tdd` is the build step of a spec-first flow, whatever wrote the spec. Hand it a
+ticket, a `SPEC.md` or a plan task and it skips the interview, shows how it read the
+document before the first test, builds what the document asks for and nothing else,
+and ends with a criterion → test trace
+([skills/tdd/references/spec-intake.md](skills/tdd/references/spec-intake.md)):
+
+```
+clarify and write the spec   your choice of tool, or /ddd design mode for a real domain
+/tdd <ticket or spec>        working branch → red-green-refactor → complexity probe per cycle
+/code-review                 correctness of the diff (built into Claude Code)
+/ship                        commit → push → PR, one confirmation
+```
+
+The lenses stay where they were: an audit you run on demand, not a step in every build.
 
 ### Config sync
 
@@ -65,14 +85,24 @@ rebase-merges rewrite commits and are invisible to the local ancestor check.
 ## Installation
 
 ```bash
-claude plugin marketplace add menteapex/mente-apex-plugin
+claude plugin marketplace add Mente-Apex/mente-apex-plugin
 claude plugin install mente-apex
 ```
 
+On Claude Code 2.1.275 or later the same thing is one step, from inside a session:
+
+```
+/plugin install mente-apex --marketplace Mente-Apex/mente-apex-plugin
+```
+
+> **Claude Code only, for now.** claude.ai and Cowork refuse any plugin that ships a
+> top-level `bin/` directory, and this one keeps its interpreter launcher at
+> `bin/mente-python`. `claude plugin validate .` reports it on every run.
+
 > **Fresh-machine bootstrap.** Config sync propagates your `~/.claude` *content*, but
 > the plugin's own skills and `config_sync.py` engine are **not** part of a snapshot —
-> they live in the plugin cache. On a new machine you must run the two install lines
-> above **before** `/config-sync-setup`, otherwise there is nothing to run the sync.
+> they live in the plugin cache. On a new machine you must install the plugin (either form
+> above) **before** `/config-sync-setup`, otherwise there is nothing to run the sync.
 
 First-time config-sync setup (creates the `~/.claude/config-sync-repo` sync repo against
 a private Git remote you control):

@@ -5,8 +5,10 @@ description: >-
   test at a time, never batching. Language-agnostic core with Python/pytest and
   TypeScript/Vitest (Jest-compatible) adapters;
   covers two kinds of work (building new features, and changing untested legacy code
-  safely) and two entry modes: interactive (requirements interview first) and
-  programmatic (invoked by another skill with requirements already gathered). Use
+  safely) and three entry modes: interactive (requirements interview first), from a
+  written spec or ticket (an issue, a SPEC.md, a plan task — built as written, each
+  acceptance criterion traced to a test), and programmatic (invoked by another skill
+  with requirements already gathered). Use
   whenever the user wants to implement a new feature, add functionality, write a new
   module, build a class, or do any implementation work. Trigger eagerly — "implement",
   "build", "create", "add feature", "write a function/class/module", "new endpoint",
@@ -17,7 +19,7 @@ description: >-
   invoke this skill in programmatic mode to get code implemented test-first.
 user-invocable: true
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # TDD — Test-Driven Development
@@ -38,6 +40,17 @@ don't conflict; they are different work modes (below). Where this document later
 **Interactive** — a person asked for a feature or module. Run the requirements
 interview (Phase 1) before building.
 
+**From a written spec or ticket** — a person handed you a document instead of a
+conversation: an issue reference, a `SPEC.md`, a ticket file, a task out of a plan.
+The interview already happened and it is written down, so skip Phase 1's questions and
+read [references/spec-intake.md](references/spec-intake.md) first. In short: read the
+whole document (and its parent spec) and state its title; map it onto the feature
+contract below and show that mapping in one visible block before the first red test;
+ask only about a gap that changes what gets built, and never re-ask what the document
+answers; build everything it asks for and nothing it does not; finish with a
+criterion → test trace instead of a closed ticket. This is the build step for a
+spec-first flow — whatever produced the spec, this skill is what turns it into code.
+
 **Programmatic** — another skill, a plan executor, or an autonomous workflow invoked
 you, or you're running somewhere nobody can answer questions. Skip the interview.
 The caller should provide:
@@ -54,8 +67,8 @@ spec), the production code touched, and the final full-suite result.
 This calling contract is the interface other skills depend on. Keep it stable — callers
 should never need to know how the cycle works internally.
 
-**Two independent axes — don't conflate them.** *How* you were invoked (interactive vs
-programmatic) is separate from *what mode* the work is (feature / legacy / refactor,
+**Two independent axes — don't conflate them.** *How* you were invoked (interactive,
+from a written spec, or programmatic) is separate from *what mode* the work is (feature / legacy / refactor,
 below); any combination is valid — a programmatic legacy job, an interactive refactor.
 And the acceptance-criteria handoff above is the **feature** contract. A caller
 dispatching a **refactor** — most often a lens applying an approved recommendation —

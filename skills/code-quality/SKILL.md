@@ -5,26 +5,22 @@ description: >-
   in one pass and merges them into a single, deduplicated Critical/Major/Minor
   report. It fans out clean-architecture (component/dependency graph), ddd
   (domain model, analyze-only), solid (the five class principles), gof (design
-  patterns), clean-code (line-level craft), and test-quality (the test suite's own
-  structure, craft, and stale-test tending), reconciles their overlaps via the
-  shared hub so a smell seen by two lenses is filed once, then hands the merged
-  report to the same human decision-gate and TDD apply engine every lens uses.
-  Use for "/code-quality", "full code-quality audit", "run all the quality
-  lenses", "everything — SOLID, patterns, architecture, clean code, tests", "how healthy
-  is the architecture of this codebase", or any request for a comprehensive,
-  multi-lens structural/craft assessment rather than one specific lens. When the
-  user names a single lens ("just SOLID", "check the dependency graph") — or scopes
-  the request to one concern even without naming the lens (e.g. "clean up our messy
-  test suite" → /test-quality; "any import cycles?" → /clean-architecture; "is this
-  class doing too much?" → /solid) — defer to that single lens; the umbrella is for a
-  whole-codebase audit spanning multiple concerns, not a scoped one-concern pass. This
-  is the all-at-once entry point. This is NOT
-  a diff/PR bug review: for correctness findings on a change set that belongs to
-  /code-review; /code-quality is the whole-codebase architecture-and-craft audit
-  (design principles, patterns, dependency structure, domain model, line craft).
+  patterns), clean-code (line-level craft), test-quality (the test suite's own
+  structure, craft, and stale-test tending), and acceptance-quality (the
+  acceptance/Gherkin layer; auto-skips when there is none), reconciles their
+  overlaps via the shared hub so a smell seen by two lenses is filed once, then
+  hands the merged report to the same human decision-gate and TDD apply engine
+  every lens uses. Use for "/code-quality", "full code-quality audit", "run all
+  the quality lenses", "how healthy is the architecture of this codebase", or any
+  request for a comprehensive, multi-lens assessment. When the request names a
+  single lens or is scoped to one concern (e.g. "clean up our messy test suite" →
+  /test-quality; "any import cycles?" → /clean-architecture; "is this class doing
+  too much?" → /solid), defer to that lens. This is NOT a diff/PR bug review:
+  correctness findings on a change set belong to /code-review; /code-quality is
+  the whole-codebase architecture-and-craft audit.
 user-invocable: true
 metadata:
-  version: "0.4.1"
+  version: "0.4.2"
 ---
 
 # code-quality — the seven-lens umbrella audit
