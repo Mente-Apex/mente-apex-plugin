@@ -16,6 +16,7 @@ Private Claude Code plugin — Mente Apex business utilities **and** Claude conf
 
 | Skill | Command | What it does |
 |-------|---------|-------------|
+| **work** | `/work <what you want>` | **The one command for a piece of work.** Sizes the request, clarifies it with you, writes a short spec for your approval, builds it through `/tdd`, has an independent reviewer check the result against the spec, and stops for you to type `/ship`. Keeps its state in `docs/work/<slug>/` so a run can resume. Version 1 runs small and normal work; slicing large work into tickets is not built yet |
 | ship | `/ship` | Branch (if on main) → commit (Conventional Commits) → push → open PR, with one confirmation before anything goes public |
 | release | `/release` | Cut and publish a version: gate → stamp → build → tag → publish → verify-install. Build adapters (`python/uv`, `python/uv-nobuild`, plus `typescript/npm`, `java/maven`, `java/gradle` and `rust/cargo` stubs) and distribution adapters (`distributions/claude-plugin`, plus `distributions/npm-registry`, `distributions/maven-central`, `distributions/crates-io` and `distributions/oci-image` stubs) supply the commands on two independent axes; the core names neither, so a new target or a new shipping shape is a new file. Refuses a dirty tree, a red gate, a second hardcoded version literal, or an artifact that does not match the declared pattern. Exactly one confirmation, immediately before anything leaves the machine |
 | **code-quality** | `/code-quality [path]` | **Umbrella full audit** — runs all seven review lenses (clean-architecture, ddd-analyze, solid, gof, clean-code, test-quality, acceptance-quality) in one parallel pass and merges them into a single deduplicated Critical/Major/Minor report (a smell two lenses both see is filed once, at the right altitude), then hands that report to the same human decision-gate and TDD apply engine each lens uses. Scopes and baselines the tree once instead of seven times. Each lens still runs standalone |
@@ -57,6 +58,19 @@ clarify and write the spec   your choice of tool, or /ddd design mode for a real
 ```
 
 The lenses stay where they were: an audit you run on demand, not a step in every build.
+
+### One command for the whole flow
+
+`/work <what you want>` runs that flow for you and asks you twice: once to approve the
+spec, once when you type `/ship`. It learns each repository on its first run there and
+writes what it found to `docs/work/profile.md` (stack, the command that proves the work is
+green, where the glossary and decisions live, extra checks, house rules), which you edit to
+change how it behaves in that repository.
+
+**On another machine.** Install the plugin there the same way (see Installation, or let
+`/config-sync` carry your plugin list). Nothing about a run is kept outside the repository:
+push the working branch from the first machine, check it out on the second, and `/work`
+picks up from `docs/work/<slug>/log.md`.
 
 ### Config sync
 
