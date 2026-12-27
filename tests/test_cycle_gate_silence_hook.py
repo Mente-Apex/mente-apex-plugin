@@ -114,6 +114,31 @@ class TestSilenceBlocks:
         assert "or state" in decision.reason
         assert "src/payments.py" in decision.reason
 
+    @staticmethod
+    def _command_in(reason):
+        (line,) = [line for line in reason.splitlines() if "--gate" in line]
+        return shlex.split(line)
+
+    def test_the_command_it_gives_needs_no_environment_variable(self, transcript):
+        """`$CLAUDE_PLUGIN_ROOT` is set for the hook, not for the agent's
+        shell: a live run found it empty and the command failed."""
+        reason = decide(transcript(prompt(), assistant(edit("src/a.py")))).reason
+
+        assert "$CLAUDE_PLUGIN_ROOT" not in reason
+        shell, launcher, probe, *_ = self._command_in(reason)
+        assert shell == "sh"
+        assert Path(launcher) == PLUGIN_ROOT / "bin" / "mente-python"
+        assert Path(probe) == PLUGIN_ROOT / "scripts" / "complexity_probe.py"
+        assert Path(launcher).is_file() and Path(probe).is_file()
+
+    def test_the_command_survives_a_plugin_path_with_spaces(self, monkeypatch):
+        root = Path("/Users/some one/plugin")
+        monkeypatch.setattr(cycle_gate_silence, "PLUGIN_ROOT", root)
+
+        command = self._command_in(cycle_gate_silence._block_reason(["src/a.py"]))
+
+        assert command[1] == str(root / "bin" / "mente-python")
+
     def test_a_probe_run_before_the_last_edit_does_not_cover_it(self, transcript):
         """The rule is per green cycle. A measurement taken before the code
         changed again is a measurement of other code."""
