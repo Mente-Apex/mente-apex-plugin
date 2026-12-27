@@ -29,6 +29,7 @@ import os
 import shlex
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -55,19 +56,22 @@ PROBE_SCRIPT = "complexity_probe.py"
 # Claude Code sets $CLAUDE_PLUGIN_ROOT for hooks, not for the agent's shell, so
 # the command this hook hands over spells its paths out.
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
-_FILE_WRITING_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
+_FILE_WRITING_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
 _SHELL_TOOL = "Bash"
 _SUBAGENT_TOOLS = frozenset({"Agent", "Task"})
 
-# What lizard, the probe's only backend, can read. A file outside this set has
-# no measurement to be silent about. Deliberately a list here rather than a
-# question put to lizard: the hook must answer in milliseconds on every stop.
+# The common languages among those lizard, the probe's only backend, can read.
+# A file outside this set has no measurement to be silent about. Deliberately a
+# list here rather than a question put to lizard: the hook must answer in
+# milliseconds on every stop.
 _MEASURABLE_SUFFIXES = frozenset(
     {
         ".c",
         ".cc",
+        ".cjs",
         ".cpp",
         ".cs",
+        ".cxx",
         ".go",
         ".h",
         ".hpp",
@@ -78,6 +82,7 @@ _MEASURABLE_SUFFIXES = frozenset(
         ".kts",
         ".lua",
         ".m",
+        ".mjs",
         ".mm",
         ".php",
         ".py",
@@ -126,6 +131,9 @@ def _git(cwd: str, *arguments: str) -> str | None:
             capture_output=True,
             text=True,
             timeout=GIT_TIMEOUT_SECONDS,
+            # `git status` otherwise rewrites the index, and can collide with
+            # whatever git command the operator is running.
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         )
     except OSError, ValueError, subprocess.SubprocessError:
         return None
@@ -138,7 +146,7 @@ def current_branch(cwd: str) -> str | None:
     return (name or "").strip() or None
 
 
-def _repository_root(cwd: str) -> Path | None:
+def repository_root(cwd: str) -> Path | None:
     """Found without a git call, which would cost a share of the timeout."""
     start = Path(cwd).resolve()
     for directory in (start, *start.parents):
@@ -154,6 +162,34 @@ def _modified_since(path: Path, moment: float) -> bool:
         return False
 
 
+# Opens each commit's record in the log below. A path cannot start with it by
+# accident, and git prints it from the escape in the format.
+_COMMIT_MARK = "\x02"
+
+
+def _committed_since(cwd: str, moment: float) -> list[str] | None:
+    """Files in commits authored since `moment`. A rebase or cherry-pick gives
+    old work a new committer date and leaves the author date alone, so the
+    author date is the one that says whose turn wrote it."""
+    log = _git(
+        cwd,
+        "log",
+        f"--since=@{int(moment)}",
+        "--format=%x02%at",
+        "--name-only",
+        "--no-relative",
+        "-z",
+    )
+    if log is None:
+        return None
+    names: list[str] = []
+    for commit in log.split(_COMMIT_MARK)[1:]:
+        authored_at, *files = commit.split("\0")
+        if int(authored_at) >= int(moment):
+            names.extend(name.strip("\n") for name in files)
+    return names
+
+
 def files_written_since(cwd: str, moment: float) -> list[str] | None:
     """Files git sees as changed, uncommitted or committed since `moment`,
     whose content was also written since then. None when git cannot answer.
@@ -161,22 +197,18 @@ def files_written_since(cwd: str, moment: float) -> list[str] | None:
     The modification time is what separates this turn's work from files an
     earlier turn left dirty.
     """
-    root = _repository_root(cwd)
+    root = repository_root(cwd)
     if root is None:
         return None
     status = _git(
         cwd, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"
     )
-    committed = _git(
-        cwd, "log", f"--since=@{int(moment)}", "--format=", "--name-only", "-z"
-    )
+    committed = _committed_since(cwd, moment)
     if status is None or committed is None:
         return None
     # A status record is two state letters, a space, then the path.
     uncommitted = [record[3:] for record in status.split("\0") if record]
-    candidates = dict.fromkeys(
-        uncommitted + [name.strip("\n") for name in committed.split("\0")]
-    )
+    candidates = dict.fromkeys(uncommitted + committed)
     return [
         name for name in candidates if name and _modified_since(root / name, moment)
     ]
@@ -186,7 +218,8 @@ def _read_entries(transcript_path: str) -> list[dict] | None:
     """The transcript's recognisable entries in order, or None when the file
     cannot be read or nothing in it has the shape this hook understands."""
     try:
-        lines = Path(transcript_path).read_text(encoding="utf-8").splitlines()
+        # Not `splitlines`, which also splits on characters JSON leaves bare.
+        lines = Path(transcript_path).read_text(encoding="utf-8").split("\n")
     except OSError, UnicodeDecodeError:
         return None
     entries = []
@@ -236,30 +269,41 @@ def _current_turn(entries: list[dict]) -> Turn:
     return Turn(None, entries)
 
 
+def _failed_calls(turn: Turn) -> set[str]:
+    """Tool calls that did not happen: rejected by the operator, or an error."""
+    return {
+        block.get("tool_use_id")
+        for entry in turn.entries
+        for block in _blocks_of(entry)
+        if block.get("type") == "tool_result" and block.get("is_error") is True
+    }
+
+
 def _agent_blocks(turn: Turn) -> list[dict]:
-    """The main agent's own blocks in order; a subagent's are left out."""
+    """The main agent's own blocks in order; a subagent's are left out, and so
+    are its file edits that failed."""
+    failed = _failed_calls(turn)
     return [
         block
         for entry in turn.entries
         if entry.get("type") == "assistant" and not entry.get("isSidechain")
         for block in _blocks_of(entry)
+        if block.get("name") not in _FILE_WRITING_TOOLS or block.get("id") not in failed
     ]
 
 
-def _is_measurable(path: str) -> bool:
-    return Path(path).suffix.lower() in _MEASURABLE_SUFFIXES
+def _is_measurable(path: Path) -> bool:
+    return path.suffix.lower() in _MEASURABLE_SUFFIXES
 
 
-def _measurable_edit(block: dict) -> str | None:
+def _edited_path(block: dict) -> str | None:
     if block.get("type") != "tool_use" or block.get("name") not in _FILE_WRITING_TOOLS:
         return None
     tool_input = block.get("input")
     if not isinstance(tool_input, dict):
         return None
-    path = tool_input.get("file_path") or tool_input.get("notebook_path")
-    if not isinstance(path, str):
-        return None
-    return path if _is_measurable(path) else None
+    path = tool_input.get("file_path")
+    return path if isinstance(path, str) and path else None
 
 
 def _runs_the_probe(block: dict) -> bool:
@@ -280,15 +324,18 @@ def _answers(block: dict) -> bool:
     )
 
 
-def _unanswered_edits(blocks: list[dict]) -> list[str]:
+def _unanswered_edits(
+    blocks: list[dict], measurable: Callable[[str], Path | None]
+) -> list[Path]:
     """Measurable files edited since the last answer — a probe run or a
     sentence about the probe — in the order they were first touched."""
-    unanswered: list[str] = []
+    unanswered: list[Path] = []
     for block in blocks:
-        edited = _measurable_edit(block)
+        edited = _edited_path(block)
         if edited is not None:
-            if edited not in unanswered:
-                unanswered.append(edited)
+            file = measurable(edited)
+            if file is not None and file not in unanswered:
+                unanswered.append(file)
         elif _answers(block):
             unanswered.clear()
     return unanswered
@@ -307,7 +354,8 @@ def _may_have_written_through_the_shell(blocks: list[dict]) -> bool:
     )
 
 
-def _block_reason(paths: list[str]) -> str:
+def _block_reason(files: list[Path], root: Path) -> str:
+    paths = [str(file.relative_to(root)) for file in files]
     listed = ", ".join(paths[:5]) + (" and others" if len(paths) > 5 else "")
     launcher = shlex.quote(str(PLUGIN_ROOT / "bin" / "mente-python"))
     probe = shlex.quote(str(PLUGIN_ROOT / "scripts" / PROBE_SCRIPT))
@@ -325,7 +373,9 @@ def _block_reason(paths: list[str]) -> str:
 def decide(
     payload: dict,
     branch_of=current_branch,
+    root_of=repository_root,
     written_since=files_written_since,
+    is_file=Path.is_file,
     environ=None,
 ) -> Decision:
     environ = os.environ if environ is None else environ
@@ -350,23 +400,33 @@ def decide(
     if _mentions_the_probe(payload.get("last_assistant_message")):
         return _passes()
 
+    root = root_of(cwd) or Path(cwd).resolve()
+
+    def measurable(path: str, base: Path = Path(cwd)) -> Path | None:
+        """The file, when it is one this repository's branch can answer for."""
+        file = (base / path).resolve()
+        belongs = file.is_relative_to(root) and _is_measurable(file) and is_file(file)
+        return file if belongs else None
+
     turn = _current_turn(entries)
     blocks = _agent_blocks(turn)
-    if any(_measurable_edit(block) is not None for block in blocks):
-        unanswered = _unanswered_edits(blocks)
+    edited = [path for path in map(_edited_path, blocks) if path is not None]
+    if any(measurable(path) is not None for path in edited):
+        unanswered = _unanswered_edits(blocks, measurable)
     elif _may_have_written_through_the_shell(blocks):
         if turn.began_at is None:
             return _unverified("the turn's start time is missing or not recognised")
         written = written_since(cwd, turn.began_at)
         if written is None:
             return _unverified("git could not say which files this turn wrote")
-        unanswered = [path for path in written if _is_measurable(path)]
+        files = [measurable(path, base=root) for path in written]
+        unanswered = [file for file in files if file is not None]
     else:
         return _passes()
 
     if not unanswered:
         return _passes()
-    return Decision(blocks=True, reason=_block_reason(unanswered))
+    return Decision(blocks=True, reason=_block_reason(unanswered, root))
 
 
 def main() -> int:
