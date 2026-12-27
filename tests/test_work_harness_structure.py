@@ -129,6 +129,13 @@ class TestClarifyEndsInASpecTheBuildCanRead:
         )
 
 
+class TestTheTrialRepositoryStartsClean:
+    def test_its_lock_file_is_part_of_the_seed(self):
+        """Without it the first `uv run pytest` leaves an untracked file, and
+        every trial starts with a change nobody made."""
+        assert (REPO_ROOT / "evals/work-trial/dummy-repo/uv.lock").is_file()
+
+
 class TestTheOperatorIsAskedAtTwoPointsOnly:
     def test_the_two_points_are_named(self):
         prose = _prose(SKILL)
