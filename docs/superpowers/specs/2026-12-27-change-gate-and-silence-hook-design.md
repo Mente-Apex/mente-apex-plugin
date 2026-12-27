@@ -103,8 +103,8 @@ already exists and prints one report in the status vocabulary.
 | **Spec conformance** | a fresh subagent given the diff and the spec, nothing else | one subagent | `unverified: no spec named` |
 
 Rules it inherits rather than restates: the gate reports and never blocks on
-content; absence is data; it writes no code; its output is the input `/ship` shows
-in the PR body.
+content; absence is data; it writes no code. (The draft also said `/ship` would show its
+output in the PR body. `/ship` does not read it.)
 
 The spec-conformance row is the only new analysis. Its brief is three questions —
 what the spec asked for that the diff lacks, what the diff does that the spec did
@@ -116,9 +116,9 @@ watched the code being written reviews its own reasoning.
 
 - It does not move any lens earlier. Ladder §2's ruling stands: an anemic model or
   a god class has no answer until code exists at scale.
-- It does not add a planning or interview skill. Clarifying and writing the spec
-  stays with `/ddd` design mode or whatever tool the operator prefers; the plugin's
-  seam into that flow is `/tdd`'s spec intake, and that is deliberately the only one.
+- It does not itself add a planning or interview skill; `/tdd`'s spec intake is the seam
+  into whatever wrote the spec. As drafted this said the plugin would have no other. That
+  no longer holds: `/work`, built on the same branch, clarifies and writes a spec (§7).
 - It does not ship thresholds (verdict §4.2).
 
 ## 4. Open questions — Boris's calls
@@ -204,3 +204,46 @@ registered through config-sync. What it would buy is unproven: the plugin needs 
 shell, git and Python 3.14, and whether claude.ai or Cowork can run it at all once
 they accept it has not been tested. A convention change across repositories for
 an unmeasured gain is the operator's call.
+
+## 7. `/work`, recorded after it was built
+
+`/work` was not part of this proposal and had no design record of its own. This is it.
+
+**What it is.** One command that carries a request to the point where the operator types
+`/ship`: open the run, size, clarify, spec, approval, build, check, hand over. It writes no
+production code; each stage is a skill or script that ships elsewhere in the plugin.
+
+**Where its parts come from**
+
+| Source | What was taken |
+|---|---|
+| Anthropic, "Building effective agents" | Routing by size, so small work skips the ceremony; stages chained with a gate between them; a bounded loop between builder and evaluator |
+| Matt Pocock's skills | Clarifying one question at a time, each with a recommended answer; the spec as the hand-off to the build; the look back that ends a run (`## Learned`) |
+| Superpowers | State in files rather than in the conversation; a fresh reviewer that did not see the build |
+| This plugin | `/tdd` and its spec intake, the complexity probe, the conformance brief, the git convention, `/ship` |
+
+**Decisions the review of PR 166 forced**
+
+- **The run owns a branch from its first file,** with the request and base commit in the
+  log. Before, nothing written ahead of the build could be moved to another machine.
+- **Code is committed before it is checked.** The reviewer and the probe read commits, and
+  the probe reports `ran` over an empty range. `/tdd` therefore has a rule for `/work`:
+  checkpoint each green cycle, make no commit offer.
+- **A run can end "not ready".** It stays resumable, and the operator is not told to ship.
+- **One run, one branch.** A new run on another run's branch is a question.
+- **A bug with a known cause is a behaviour to add.** One with an unknown cause goes to
+  the debug skill.
+
+**What it does not do.** It runs neither `/change-gate` nor `/code-review`; its check is
+the conformance reviewer, the proof command and the probe. Large work is not sliced.
+
+**Seen working,** in headless sessions on the dummy repository: small work end to end; a
+normal run that stopped at the draft spec, ignoring an approval given before there was one;
+two second sessions that took the approval and finished without asking again, one of them
+started from `main`; a reviewer finding sent back, fixed and re-checked; a second request
+refused on an unshipped run's branch; and a failing proof command ending in "not ready".
+
+**Untested:** a person answering the questions one at a time; a real second machine; an
+interrupted build; large work; stacks other than Python; the eval set. In headless runs the
+size message of stage 1 is still not printed before the work starts, only in the log and
+the summary.

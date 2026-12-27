@@ -16,8 +16,8 @@ Private Claude Code plugin — Mente Apex business utilities **and** Claude conf
 
 | Skill | Command | What it does |
 |-------|---------|-------------|
-| **work** | `/work <what you want>` | **The one command for a piece of work.** Sizes the request, clarifies it with you, writes a short spec for your approval, builds it through `/tdd`, has an independent reviewer check the result against the spec, and stops for you to type `/ship`. Keeps its state in `docs/work/<slug>/` so a run can resume. Version 1 runs small and normal work; slicing large work into tickets is not built yet |
-| ship | `/ship` | Branch (if on main) → commit (Conventional Commits) → push → open PR, with one confirmation before anything goes public |
+| **work** | `/work <what you want>` | **The one command for a piece of work.** Sizes the request, clarifies it with you, writes a short spec for your approval, builds it through `/tdd`, has an independent reviewer check the result against the spec, and stops for you to type `/ship`, or says it is not ready and what is open. Works on its own `tdd/<slug>` branch and keeps its state there in `docs/work/<slug>/`, so a run can resume. Version 1 runs small and normal work; slicing large work into tickets is not built yet |
+| ship | `/ship` | Branch (if on main) → commit (Conventional Commits) → push → open PR in one pass. Typing it is the go-ahead: it shows its plan and carries on, and stops only for a missing remote, an unknown base branch or a file that looks like a secret |
 | release | `/release` | Cut and publish a version: gate → stamp → build → tag → publish → verify-install. Build adapters (`python/uv`, `python/uv-nobuild`, plus `typescript/npm`, `java/maven`, `java/gradle` and `rust/cargo` stubs) and distribution adapters (`distributions/claude-plugin`, plus `distributions/npm-registry`, `distributions/maven-central`, `distributions/crates-io` and `distributions/oci-image` stubs) supply the commands on two independent axes; the core names neither, so a new target or a new shipping shape is a new file. Refuses a dirty tree, a red gate, a second hardcoded version literal, or an artifact that does not match the declared pattern. Exactly one confirmation, immediately before anything leaves the machine |
 | **code-quality** | `/code-quality [path]` | **Umbrella full audit** — runs all seven review lenses (clean-architecture, ddd-analyze, solid, gof, clean-code, test-quality, acceptance-quality) in one parallel pass and merges them into a single deduplicated Critical/Major/Minor report (a smell two lenses both see is filed once, at the right altitude), then hands that report to the same human decision-gate and TDD apply engine each lens uses. Scopes and baselines the tree once instead of seven times. Each lens still runs standalone |
 | clean-code | `/clean-code` | Clean-code standard for the repo — ranked principles (with the places they should bend) that guide Claude when writing code here, and drive read-only reviews with `file:line` + severity when checking a diff or PR |
@@ -54,23 +54,32 @@ clarify and write the spec   your choice of tool, or /ddd design mode for a real
 /tdd <ticket or spec>        working branch → red-green-refactor → complexity probe per cycle
 /code-review                 correctness of the diff (built into Claude Code)
 /change-gate SPEC.md         one report on the branch, including diff against spec
-/ship                        commit → push → PR, one confirmation
+/ship                        commit → push → PR; typing it is the go-ahead
 ```
 
 The lenses stay where they were: an audit you run on demand, not a step in every build.
 
 ### One command for the whole flow
 
-`/work <what you want>` runs that flow for you and asks you twice: once to approve the
-spec, once when you type `/ship`. It learns each repository on its first run there and
+`/work <what you want>` takes a request from clarifying to the point where you type `/ship`.
+For normal work it asks its clarifying questions one at a time, then stops twice: for you to
+approve the spec, and for you to ship. Small work skips the questions and the spec.
+
+It does not run every step above. Its own check is a fresh reviewer comparing the diff with
+the spec (normal work only), the command that proves the repository green, and the complexity
+probe over the branch. `/code-review` and `/change-gate` stay optional extras you can run
+before `/ship`; `/change-gate` is the fuller one, adding mutation testing, import cycles and a
+clean-code read. It learns each repository on its first run there and
 writes what it found to `docs/work/profile.md` (stack, the command that proves the work is
 green, where the glossary and decisions live, extra checks, house rules), which you edit to
 change how it behaves in that repository.
 
 **On another machine.** Install the plugin there the same way (see Installation, or let
-`/config-sync` carry your plugin list). Nothing about a run is kept outside the repository:
-push the working branch from the first machine, check it out on the second, and `/work`
-picks up from `docs/work/<slug>/log.md`.
+`/config-sync` carry your plugin list). A run opens its branch before it writes anything and
+commits its request, answers, spec and log there as it goes. Push that branch from the first
+machine, check it out on the second, and `/work` picks up from `docs/work/<slug>/log.md`. Work
+that was not committed when you stopped, at most the cycle in progress, stays behind. This has
+been tried across sessions, not yet across machines.
 
 ### Config sync
 
