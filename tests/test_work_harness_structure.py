@@ -260,6 +260,12 @@ class TestARunCanStopAndResume:
     def test_a_new_request_is_not_taken_for_a_resume(self):
         assert "with no argument" in _prose(SKILL)
 
+    def test_an_answer_to_a_waiting_run_is_not_a_new_request(self):
+        """`/work the spec is approved` names no slug. Read as a request, it
+        opens a second run instead of finishing the first."""
+        resuming = _prose(SKILL).split("## Resuming")[1].split("## 0.")[0]
+        assert "answers what an unfinished run is waiting for" in resuming
+
     def test_what_the_check_found_is_kept_for_next_time(self):
         assert "## Learned" in _prose(SKILL)
 
