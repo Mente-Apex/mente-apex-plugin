@@ -1,8 +1,10 @@
 # The change-gate and the silence hook — design
 
-**Status: DRAFT — nothing here is built.** Written by Claude on 2026-12-27 at
-Boris's request to look at what the plugin should contribute to a spec-first
-workflow. §4 lists the calls that are his to make; do not implement past them.
+**Status: BUILT on the branch, pending Boris's review.** Written by Claude on
+2026-12-27 at Boris's request to look at what the plugin should contribute to a
+spec-first workflow. §3.1 and §3.2 are implemented, each in its own commit so
+either can be dropped. The answers taken for §4 are defaults chosen to be easy to
+reverse, not rulings; §6 records them. The `bin/` move (§4.5) is not built.
 
 Continues [`2026-07-30-quality-in-the-loop-design.md`](2026-07-30-quality-in-the-loop-design.md)
 (the frequency ladder, §2) and
@@ -149,3 +151,40 @@ watched the code being written reviews its own reasoning.
    independent, and it turns an existing ruling from prose into mechanism.
 2. `/change-gate` with the four mechanical rows.
 3. The spec-conformance row, if §4.3 says yes.
+
+## 6. What was built, and the defaults taken
+
+| Section | Built as | Default taken for §4 | To reverse it |
+|---|---|---|---|
+| §3.1 | `hooks/cycle_gate_silence.py`, declared under `Stop` in `hooks/hooks.json` | **On**, on `tdd/*` branches only, blocks a stop at most once, `MENTE_APEX_CYCLE_GATE_HOOK=off` disables it | delete the `Stop` entry |
+| §3.2 | `skills/change-gate/`, user-invoked only | Lives **here**; mutation **on** with `--no-mutation`; spec conformance **included**, and only when a spec is named | delete the skill directory |
+
+Why here and not in `engineer` (§4.1): every engine the gate calls ships in this
+plugin, so placing the gate beside them keeps it runnable with this plugin alone
+and leaves `engineer` free to call it. This was decided without sight of
+`engineer`. If `engineer:refine` already is this gate, the skill here should go
+and its conformance brief should move there.
+
+Two things differ from §3.1 as drafted, both found while building:
+
+- **A "stated reason" is any assistant text after the last edit that mentions the
+  probe.** The draft said "an explicit one-line reason" without saying how a
+  script would know one. Matching on the word keeps the hook to its remit: it
+  detects silence and does not grade the answer.
+- **The block is a JSON decision on stdout with exit 0, not exit 2.** Claude Code
+  treats a Stop hook's exit 2 as non-blocking when stderr resembles a missing
+  script. It also writes the transcript asynchronously, so the hook reads the
+  final message from its input rather than from the file.
+
+Not verified: the hook has not been run inside a live Claude Code session. Its
+tests build transcripts in the documented shape and pin that any other shape is a
+pass. The first real `/tdd` session on a `tdd/*` branch is the test that counts.
+
+**§4.5 stays a proposal.** Moving the launcher out of `bin/` touches about forty
+call sites and the guards in `tests/test_launcher.py` and
+`tests/test_skill_integrity.py`, and `tests/test_hook_wiring.py` shows the same
+`bin/mente-python` layout in at least one other repository whose hooks are
+registered through config-sync. What it would buy is unproven: the plugin needs a
+shell, git and Python 3.14, and whether claude.ai or Cowork can run it at all once
+they accept it has not been tested. A convention change across repositories for
+an unmeasured gain is the operator's call.
