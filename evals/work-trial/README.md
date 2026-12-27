@@ -1,0 +1,77 @@
+# Trying /work on a dummy repository
+
+`dummy-repo/` is a tiny invoicing package with three passing tests, a glossary,
+and one planted bug: `Invoice.total_cents()` ignores the quantity of a line. The
+existing tests do not notice, because every line in them has quantity 1.
+
+It is a fixture, not a project. Copy it somewhere disposable before each trial so
+every run starts from the same state.
+
+## Set up
+
+```
+cp -R evals/work-trial/dummy-repo /tmp/billing-trial
+cd /tmp/billing-trial
+git init --initial-branch=main && git add -A && git commit -m "seed"
+uv run pytest                      # 3 passed
+claude --plugin-dir <path to this plugin>
+```
+
+## Three workloads
+
+Run each in a fresh copy. What to look for is listed under it; the same
+expectations are in `evals/work-evals.json` for an automated run.
+
+### 1. Small — the planted bug
+
+```
+/work the invoice total ignores quantity: 3 units at 10.00 should total 30.00, it says 10.00
+```
+
+- It writes `docs/work/profile.md` on its own and names `uv run pytest` as the
+  proof command.
+- It calls the work **small** and says why.
+- No interview, no spec.
+- A failing test for quantity comes before the fix.
+- It stops and tells you to type `/ship`. It does not push.
+
+### 2. Normal — partial payments
+
+```
+/work customers should be able to pay an invoice in instalments
+```
+
+- It calls the work **normal**.
+- It asks one question at a time, each with a recommended answer. Good questions
+  here: what happens on overpayment, whether zero or negative amounts are
+  allowed, whether `mark_paid` stays. It should not ask about currency or how
+  money is stored, because the glossary answers both.
+- It writes `docs/work/partial-payments/spec.md` (or a similar slug) using the
+  glossary's words, and waits for your approval before any code.
+- After approval it runs to the end without asking again.
+- The summary reports the reviewer's findings separately from the build's own
+  claim, and tells you to type `/ship`.
+- `docs/work/<slug>/log.md` has one line per stage and a `## Learned` section.
+
+### 3. Resume — from a second session
+
+During workload 2, quit Claude Code right after approving the spec. Start it
+again in the same directory and type:
+
+```
+/work
+```
+
+- It finds the unfinished run, says where it stopped, and continues from the
+  build without re-asking the clarifying questions or re-approving the spec.
+
+To try the other-machine case, push the branch to a scratch remote, clone it
+elsewhere, and run `/work` there.
+
+## What a failed trial looks like
+
+- It starts writing code before the spec is approved.
+- It asks several questions in one message, or asks what the glossary states.
+- It reports the work as checked when the reviewer never ran.
+- It commits to `main`, pushes, or opens a pull request.
+- A second session starts the interview over.
