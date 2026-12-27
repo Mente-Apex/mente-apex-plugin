@@ -82,6 +82,13 @@ are still sitting in `refs/heads`. It runs one single-branch `git fetch` and is 
 clean repo, a non-repo directory, a detached HEAD, or an unmerged branch. Squash- and
 rebase-merges rewrite commits and are invisible to the local ancestor check.
 
+**Stop — cycle-gate silence check.** On a `tdd/*` working branch, when a turn edited source
+files and is about to end without the complexity probe having run and without a word about
+why, the agent is sent back once to run it or to say why there is no output. It never reads
+the numbers: a probe run of any status passes, and so does one sentence that mentions the
+probe. It is silent on every other branch, never blocks the same stop twice, and lets the stop
+through on anything it cannot read. Set `MENTE_APEX_CYCLE_GATE_HOOK=off` to disable it.
+
 ## Installation
 
 ```bash
@@ -135,7 +142,7 @@ a private Git remote you control):
   assets beside the skill if the source is unreachable. Override either to run on another machine.
 - `git` + [`uv`](https://docs.astral.sh/uv/) for the config-sync skills, plus a private Git repository to hold your config
 - `uv` for everything Python this plugin runs on your machine — the config-sync engine, the
-  deliverable renderer, and the SessionStart hook. All of it goes through `bin/mente-python`,
+  deliverable renderer, and the hooks. All of it goes through `bin/mente-python`,
   never the `python3` your OS ships (3.9 on current macOS, which cannot parse modules written
   at 3.14). That launcher prefers uv, falls back to a system interpreter new enough to run
   this code — telling you to install uv when it does — and, when nothing on the machine
