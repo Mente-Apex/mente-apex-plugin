@@ -12,6 +12,10 @@ any status passes. One sentence that mentions the probe passes. Only saying
 nothing sends the agent back, and what it is sent back to do is the thing the
 `/tdd` skill already asks for in REFACTOR.
 
+An agent can also write code through the shell, where no file-writing tool
+call shows it. When a turn has none, the hook asks git which files were written
+since the turn began, rather than guess at what a shell command did.
+
 Everything this hook does not recognise is a pass with a line on stderr. The
 transcript's shape belongs to the harness and can change under us; a guard
 that blocks when it is confused is removed within the hour, and then there is
@@ -25,13 +29,15 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 # Mirrors `timeout` in hooks/hooks.json; tests/test_cycle_gate_silence_hook.py
-# asserts the mirror and that the one subprocess this hook spawns finishes
-# inside it.
+# asserts the mirror and that every git call one stop can make finishes inside
+# it: the branch, the working tree, the turn's commits.
 HOOK_TIMEOUT_SECONDS = 10
-GIT_TIMEOUT_SECONDS = 5
+GIT_TIMEOUT_SECONDS = 3
+MOST_GIT_CALLS_PER_STOP = 3
 
 # Set to off, 0, false or no to disable the hook without uninstalling the
 # plugin. Claude Code has no per-hook switch for a plugin's hooks.
@@ -45,6 +51,8 @@ WORKING_BRANCH_PREFIX = "tdd/"
 
 PROBE_SCRIPT = "complexity_probe.py"
 _FILE_WRITING_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
+_SHELL_TOOL = "Bash"
+_SUBAGENT_TOOLS = frozenset({"Agent", "Task"})
 
 # What lizard, the probe's only backend, can read. A file outside this set has
 # no measurement to be silent about. Deliberately a list here rather than a
@@ -81,6 +89,14 @@ _ENTRY_TYPES = frozenset({"user", "assistant"})
 
 
 @dataclass(frozen=True)
+class Turn:
+    """What happened since a person last spoke, and when they did."""
+
+    began_at: float | None
+    entries: list[dict]
+
+
+@dataclass(frozen=True)
 class Decision:
     blocks: bool = False
     reason: str = ""
@@ -95,22 +111,70 @@ def _unverified(cause: str) -> Decision:
     return _passes(f"mente-apex cycle-gate: unverified, {cause}. The stop was allowed.")
 
 
-def current_branch(cwd: str) -> str | None:
-    """The checked-out branch, or None for anything else: no repository, a
-    detached HEAD, git absent, git slow."""
+def _git(cwd: str, *arguments: str) -> str | None:
+    """Git's output, or None for anything that is not an answer: no
+    repository, git absent, git slow."""
     try:
         completed = subprocess.run(
-            ["git", "symbolic-ref", "--quiet", "--short", "HEAD"],
+            ["git", *arguments],
             cwd=cwd,
             capture_output=True,
             text=True,
             timeout=GIT_TIMEOUT_SECONDS,
         )
-    except OSError, subprocess.SubprocessError:
+    except OSError, ValueError, subprocess.SubprocessError:
         return None
-    if completed.returncode != 0:
+    return completed.stdout if completed.returncode == 0 else None
+
+
+def current_branch(cwd: str) -> str | None:
+    """The checked-out branch, or None, a detached HEAD included."""
+    name = _git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD")
+    return (name or "").strip() or None
+
+
+def _repository_root(cwd: str) -> Path | None:
+    """Found without a git call, which would cost a share of the timeout."""
+    start = Path(cwd).resolve()
+    for directory in (start, *start.parents):
+        if (directory / ".git").exists():
+            return directory
+    return None
+
+
+def _modified_since(path: Path, moment: float) -> bool:
+    try:
+        return path.stat().st_mtime >= moment
+    except OSError:
+        return False
+
+
+def files_written_since(cwd: str, moment: float) -> list[str] | None:
+    """Files git sees as changed, uncommitted or committed since `moment`,
+    whose content was also written since then. None when git cannot answer.
+
+    The modification time is what separates this turn's work from files an
+    earlier turn left dirty.
+    """
+    root = _repository_root(cwd)
+    if root is None:
         return None
-    return completed.stdout.strip() or None
+    status = _git(
+        cwd, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"
+    )
+    committed = _git(
+        cwd, "log", f"--since=@{int(moment)}", "--format=", "--name-only", "-z"
+    )
+    if status is None or committed is None:
+        return None
+    # A status record is two state letters, a space, then the path.
+    uncommitted = [record[3:] for record in status.split("\0") if record]
+    candidates = dict.fromkeys(
+        uncommitted + [name.strip("\n") for name in committed.split("\0")]
+    )
+    return [
+        name for name in candidates if name and _modified_since(root / name, moment)
+    ]
 
 
 def _read_entries(transcript_path: str) -> list[dict] | None:
@@ -150,11 +214,35 @@ def _starts_a_turn(entry: dict) -> bool:
     return bool(blocks) and all(block.get("type") != "tool_result" for block in blocks)
 
 
-def _current_turn(entries: list[dict]) -> list[dict]:
+def _moment_of(entry: dict) -> float | None:
+    timestamp = entry.get("timestamp")
+    if not isinstance(timestamp, str):
+        return None
+    try:
+        return datetime.fromisoformat(timestamp).timestamp()
+    except ValueError, OverflowError, OSError:
+        return None
+
+
+def _current_turn(entries: list[dict]) -> Turn:
     for index in range(len(entries) - 1, -1, -1):
         if _starts_a_turn(entries[index]):
-            return entries[index + 1 :]
-    return entries
+            return Turn(_moment_of(entries[index]), entries[index + 1 :])
+    return Turn(None, entries)
+
+
+def _agent_blocks(turn: Turn) -> list[dict]:
+    """The main agent's own blocks in order; a subagent's are left out."""
+    return [
+        block
+        for entry in turn.entries
+        if entry.get("type") == "assistant" and not entry.get("isSidechain")
+        for block in _blocks_of(entry)
+    ]
+
+
+def _is_measurable(path: str) -> bool:
+    return Path(path).suffix.lower() in _MEASURABLE_SUFFIXES
 
 
 def _measurable_edit(block: dict) -> str | None:
@@ -166,11 +254,11 @@ def _measurable_edit(block: dict) -> str | None:
     path = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not isinstance(path, str):
         return None
-    return path if Path(path).suffix.lower() in _MEASURABLE_SUFFIXES else None
+    return path if _is_measurable(path) else None
 
 
 def _runs_the_probe(block: dict) -> bool:
-    if block.get("type") != "tool_use" or block.get("name") != "Bash":
+    if block.get("type") != "tool_use" or block.get("name") != _SHELL_TOOL:
         return False
     tool_input = block.get("input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
@@ -181,23 +269,37 @@ def _mentions_the_probe(text) -> bool:
     return isinstance(text, str) and "probe" in text.lower()
 
 
-def _unanswered_edits(turn: list[dict]) -> list[str]:
+def _answers(block: dict) -> bool:
+    return _runs_the_probe(block) or (
+        block.get("type") == "text" and _mentions_the_probe(block.get("text"))
+    )
+
+
+def _unanswered_edits(blocks: list[dict]) -> list[str]:
     """Measurable files edited since the last answer — a probe run or a
     sentence about the probe — in the order they were first touched."""
     unanswered: list[str] = []
-    for entry in turn:
-        if entry.get("type") != "assistant" or entry.get("isSidechain"):
-            continue
-        for block in _blocks_of(entry):
-            edited = _measurable_edit(block)
-            if edited is not None:
-                if edited not in unanswered:
-                    unanswered.append(edited)
-            elif _runs_the_probe(block) or (
-                block.get("type") == "text" and _mentions_the_probe(block.get("text"))
-            ):
-                unanswered.clear()
+    for block in blocks:
+        edited = _measurable_edit(block)
+        if edited is not None:
+            if edited not in unanswered:
+                unanswered.append(edited)
+        elif _answers(block):
+            unanswered.clear()
     return unanswered
+
+
+def _may_have_written_through_the_shell(blocks: list[dict]) -> bool:
+    """Whether what git reports could be this agent's work, unanswered. An
+    answer anywhere counts, since git gives an edit no position in the turn.
+    A turn that dispatched a subagent is let through: git cannot say which of
+    the two wrote a file."""
+    tools = {block.get("name") for block in blocks if block.get("type") == "tool_use"}
+    return (
+        _SHELL_TOOL in tools
+        and not tools & _SUBAGENT_TOOLS
+        and not any(_answers(block) for block in blocks)
+    )
 
 
 def _block_reason(paths: list[str]) -> str:
@@ -214,13 +316,19 @@ def _block_reason(paths: list[str]) -> str:
     )
 
 
-def decide(payload: dict, branch_of=current_branch, environ=None) -> Decision:
+def decide(
+    payload: dict,
+    branch_of=current_branch,
+    written_since=files_written_since,
+    environ=None,
+) -> Decision:
     environ = os.environ if environ is None else environ
     if str(environ.get(SWITCH, "")).strip().lower() in _OFF_VALUES:
         return _passes()
     if payload.get("stop_hook_active"):
         return _passes()
-    branch = branch_of(payload.get("cwd") or ".")
+    cwd = payload.get("cwd") or "."
+    branch = branch_of(cwd)
     if not branch or not branch.startswith(WORKING_BRANCH_PREFIX):
         return _passes()
 
@@ -231,12 +339,26 @@ def decide(payload: dict, branch_of=current_branch, environ=None) -> Decision:
     if entries is None:
         return _unverified("the transcript is missing or in a shape not recognised")
 
-    unanswered = _unanswered_edits(_current_turn(entries))
-    if not unanswered:
-        return _passes()
     # The transcript is written asynchronously and can lag the conversation;
     # the final message arrives in the input itself, so it is read from there.
     if _mentions_the_probe(payload.get("last_assistant_message")):
+        return _passes()
+
+    turn = _current_turn(entries)
+    blocks = _agent_blocks(turn)
+    if any(_measurable_edit(block) is not None for block in blocks):
+        unanswered = _unanswered_edits(blocks)
+    elif _may_have_written_through_the_shell(blocks):
+        if turn.began_at is None:
+            return _unverified("the turn's start time is missing or not recognised")
+        written = written_since(cwd, turn.began_at)
+        if written is None:
+            return _unverified("git could not say which files this turn wrote")
+        unanswered = [path for path in written if _is_measurable(path)]
+    else:
+        return _passes()
+
+    if not unanswered:
         return _passes()
     return Decision(blocks=True, reason=_block_reason(unanswered))
 

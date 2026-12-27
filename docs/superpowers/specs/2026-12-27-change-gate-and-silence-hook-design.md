@@ -165,7 +165,8 @@ and leaves `engineer` free to call it. This was decided without sight of
 `engineer`. If `engineer:refine` already is this gate, the skill here should go
 and its conformance brief should move there.
 
-Two things differ from §3.1 as drafted, both found while building:
+Three things differ from §3.1 as drafted. The first two were found while building,
+the third in the first live run:
 
 - **A "stated reason" is any assistant text after the last edit that mentions the
   probe.** The draft said "an explicit one-line reason" without saying how a
@@ -175,10 +176,16 @@ Two things differ from §3.1 as drafted, both found while building:
   treats a Stop hook's exit 2 as non-blocking when stderr resembles a missing
   script. It also writes the transcript asynchronously, so the hook reads the
   final message from its input rather than from the file.
+- **An edit is not only an Edit call.** The first live run wrote all its code with
+  `sed` and heredocs, which the hook could not see. When a turn has no file-writing
+  tool call but did run the shell, the hook now asks git for files changed or
+  committed whose modification time falls inside the turn. Git gives no position, so
+  a probe run or mention anywhere in the turn answers. Not covered: shell edits in a
+  turn that also used Edit or Write, or that dispatched a subagent.
 
-Not verified: the hook has not been run inside a live Claude Code session. Its
-tests build transcripts in the documented shape and pin that any other shape is a
-pass. The first real `/tdd` session on a `tdd/*` branch is the test that counts.
+Live status: in two headless `/work` runs on `tdd/*` branches the hook ran and,
+correctly, let both stops through, since the probe had been run. Its block has been
+seen only by replaying a real transcript, not in a live session.
 
 **§4.5 stays a proposal.** Moving the launcher out of `bin/` touches about forty
 call sites and the guards in `tests/test_launcher.py` and

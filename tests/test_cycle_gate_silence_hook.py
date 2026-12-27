@@ -17,6 +17,8 @@ import json
 import os
 import shlex
 import subprocess
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -33,6 +35,12 @@ PROBE_COMMAND = (
 
 def prompt(text="add partial payments"):
     return {"type": "user", "message": {"role": "user", "content": text}}
+
+
+def prompt_at(moment, text="add partial payments"):
+    """A prompt carrying the timestamp Claude Code records on every entry."""
+    stamp = datetime.fromtimestamp(moment, UTC).isoformat().replace("+00:00", "Z")
+    return {**prompt(text), "timestamp": stamp}
 
 
 def tool_result():
@@ -191,6 +199,133 @@ class TestAnAnswerOfAnyKindPasses:
         )
 
         assert decision.blocks
+
+
+TURN_START = 1_800_000_000.0
+
+
+class TestCodeWrittenThroughBashIsNotInvisible:
+    """The first live run made every edit with `sed` and heredocs, and the
+    hook, watching only the file-writing tools, saw an idle turn. Git is asked
+    what the shell wrote. Nothing here parses a shell command."""
+
+    BASH_EDIT = "sed -i '' 's/a/b/' src/payments.py"
+
+    @staticmethod
+    def _decide(transcript_path, written=("src/payments.py",), **payload):
+        return cycle_gate_silence.decide(
+            {"transcript_path": transcript_path, "cwd": "/repo", **payload},
+            branch_of=lambda cwd: "tdd/partial-payments",
+            written_since=lambda cwd, moment: (
+                None if written is None else list(written)
+            ),
+            environ={},
+        )
+
+    def test_a_bash_only_edit_blocks(self, transcript):
+        decision = self._decide(
+            transcript(prompt_at(TURN_START), assistant(bash(self.BASH_EDIT)))
+        )
+
+        assert decision.blocks
+        assert "src/payments.py" in decision.reason
+
+    def test_a_probe_run_anywhere_in_the_turn_answers_it(self, transcript):
+        """Git says that a file was written, not when. With no position to
+        compare against, a probe on either side of the edit has to count."""
+        decision = self._decide(
+            transcript(
+                prompt_at(TURN_START),
+                assistant(bash(PROBE_COMMAND)),
+                assistant(bash(self.BASH_EDIT)),
+            )
+        )
+
+        assert not decision.blocks
+
+    def test_a_mention_anywhere_in_the_turn_answers_it(self, transcript):
+        decision = self._decide(
+            transcript(
+                prompt_at(TURN_START),
+                assistant(say("No probe for this language.")),
+                assistant(bash(self.BASH_EDIT)),
+            )
+        )
+
+        assert not decision.blocks
+
+    def test_a_mention_in_the_final_message_answers_it(self, transcript):
+        decision = self._decide(
+            transcript(prompt_at(TURN_START), assistant(bash(self.BASH_EDIT))),
+            last_assistant_message="Green. Probe skipped: lizard is absent.",
+        )
+
+        assert not decision.blocks
+
+    def test_a_clean_tree_passes_without_a_note(self, transcript):
+        decision = self._decide(
+            transcript(prompt_at(TURN_START), assistant(bash("git status"))),
+            written=(),
+        )
+
+        assert not decision.blocks
+        assert decision.note == ""
+
+    def test_files_the_probe_cannot_measure_do_not_count(self, transcript):
+        decision = self._decide(
+            transcript(prompt_at(TURN_START), assistant(bash("date > NOTES.md"))),
+            written=("NOTES.md",),
+        )
+
+        assert not decision.blocks
+
+    def test_a_turn_that_ran_no_shell_is_not_charged_with_the_tree(self, transcript):
+        """Someone else, the operator's editor included, wrote those files."""
+        decision = self._decide(
+            transcript(prompt_at(TURN_START), assistant(say("It splits a payment.")))
+        )
+
+        assert not decision.blocks
+
+    def test_a_turn_that_dispatched_a_subagent_is_not_charged(self, transcript):
+        """A subagent's edits are its own session's business, and git cannot
+        say which of the two wrote a file."""
+        dispatch = {"type": "tool_use", "id": "t", "name": "Agent", "input": {}}
+        decision = self._decide(
+            transcript(
+                prompt_at(TURN_START), assistant(dispatch), assistant(bash("git log"))
+            )
+        )
+
+        assert not decision.blocks
+
+    def test_git_failing_passes_and_says_so(self, transcript):
+        decision = self._decide(
+            transcript(prompt_at(TURN_START), assistant(bash(self.BASH_EDIT))),
+            written=None,
+        )
+
+        assert not decision.blocks
+        assert "unverified" in decision.note
+
+    @pytest.mark.parametrize("timestamp", [None, "yesterday", 7])
+    def test_a_turn_with_no_readable_start_passes_and_says_so(
+        self, transcript, timestamp
+    ):
+        """Without a start, a file left dirty last week looks like this turn's."""
+        opening = {**prompt(), "timestamp": timestamp}
+        decision = self._decide(transcript(opening, assistant(bash(self.BASH_EDIT))))
+
+        assert not decision.blocks
+        assert "unverified" in decision.note
+
+    def test_it_never_blocks_the_same_stop_twice(self, transcript):
+        decision = self._decide(
+            transcript(prompt_at(TURN_START), assistant(bash(self.BASH_EDIT))),
+            stop_hook_active=True,
+        )
+
+        assert not decision.blocks
 
 
 class TestOutsideItsScopeItIsSilent:
@@ -406,6 +541,59 @@ class TestTheBranchIsReadFromGit:
         assert cycle_gate_silence.current_branch(str(tmp_path / "gone")) is None
 
 
+class TestWhatTheShellWroteIsReadFromGit:
+    @pytest.fixture(autouse=True)
+    def _seeded_long_ago(self, repo):
+        os.utime(repo / "README.md", (0, 0))
+
+    @staticmethod
+    def _write(path, modified):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x = 1\n")
+        os.utime(path, (modified, modified))
+
+    def test_untracked_and_modified_files_are_listed(self, repo):
+        moment = time.time() - 60
+        self._write(repo / "src" / "with space.py", moment + 30)
+        self._write(repo / "README.md", moment + 30)
+
+        written = cycle_gate_silence.files_written_since(str(repo), moment)
+
+        assert sorted(written) == ["README.md", "src/with space.py"]
+
+    def test_a_file_committed_during_the_turn_is_still_listed(self, repo):
+        """Trial 1 committed before it stopped, so the tree was clean."""
+        moment = time.time() - 60
+        self._write(repo / "src" / "a.py", moment + 30)
+        run("git", "add", "-A", cwd=repo)
+        run("git", "commit", "-m", "green", cwd=repo)
+
+        assert cycle_gate_silence.files_written_since(str(repo), moment) == ["src/a.py"]
+
+    def test_a_file_left_dirty_by_an_earlier_turn_is_not(self, repo):
+        """Otherwise a question asked over unfinished work gets blocked."""
+        moment = time.time()
+        self._write(repo / "src" / "a.py", moment - 3600)
+
+        assert cycle_gate_silence.files_written_since(str(repo), moment) == []
+
+    def test_a_deleted_file_has_nothing_to_measure(self, repo):
+        (repo / "README.md").unlink()
+
+        assert cycle_gate_silence.files_written_since(str(repo), 0) == []
+
+    def test_paths_resolve_from_a_subdirectory(self, repo):
+        moment = time.time() - 60
+        self._write(repo / "src" / "a.py", moment + 30)
+
+        written = cycle_gate_silence.files_written_since(str(repo / "src"), moment)
+
+        assert written == ["src/a.py"]
+
+    def test_not_a_repository(self, tmp_path):
+        assert cycle_gate_silence.files_written_since(str(tmp_path), 0) is None
+
+
 def declared_command():
     declaration = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))
     hooks = [
@@ -429,6 +617,7 @@ class TestTheShippedDeclaration:
         assert declared_command()["timeout"] == cycle_gate_silence.HOOK_TIMEOUT_SECONDS
         assert (
             cycle_gate_silence.GIT_TIMEOUT_SECONDS
+            * cycle_gate_silence.MOST_GIT_CALLS_PER_STOP
             < cycle_gate_silence.HOOK_TIMEOUT_SECONDS
         )
 
@@ -437,10 +626,14 @@ class TestTheShippedDeclaration:
 
         assert "merged_branch.py" in json.dumps(declaration["hooks"]["SessionStart"])
 
+    @pytest.mark.parametrize(
+        "tool_call", [edit("src/a.py"), bash("printf 'x = 1' > a.py")]
+    )
     def test_the_declared_command_blocks_a_silent_cycle_end_to_end(
-        self, repo, transcript
+        self, repo, transcript, tool_call
     ):
         run("git", "switch", "-c", "tdd/partial-payments", cwd=repo)
+        (repo / "a.py").write_text("x = 1\n")
         argv = shlex.split(
             declared_command()["command"].replace(
                 "${CLAUDE_PLUGIN_ROOT}", str(PLUGIN_ROOT)
@@ -449,7 +642,9 @@ class TestTheShippedDeclaration:
         payload = {
             "hook_event_name": "Stop",
             "cwd": str(repo),
-            "transcript_path": transcript(prompt(), assistant(edit("src/a.py"))),
+            "transcript_path": transcript(
+                prompt_at(time.time() - 60), assistant(tool_call)
+            ),
             "stop_hook_active": False,
         }
         environment = {
