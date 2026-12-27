@@ -89,8 +89,9 @@ between them is written in `docs/work/profile.md`, and every later stage reads i
   from the manifests, the proof command from the README, the CI configuration or
   the manifest's scripts, and where the repository keeps its glossary, decision
   records and existing specs. Do not interview the operator for it. Leave what
-  you could not detect marked `unknown`, show the file's path and the proof
-  command in one line, and carry on. They correct the file whenever they like.
+  you could not detect marked `unknown` and carry on. In stage 1, right after the
+  size line, print the file's path and the proof command in one line. They correct
+  the file whenever they like.
 
 The profile records only what the repository already has. A tool that is not
 configured there is never listed as an extra check, whatever the operator's
