@@ -69,6 +69,17 @@ class TestItSizesTheWorkAndSaysWhy:
         hand_over = SKILL.read_text(encoding="utf-8").split("## 6. Hand over")[1]
         assert len(re.findall(r"^Size  ", hand_over, re.MULTILINE)) == 2
 
+    def test_the_size_message_is_a_template_the_stage_cannot_end_without(self):
+        """Told in prose to print the size, a live run still skipped it, while
+        filling in every fenced template in the skill."""
+        size_stage = (
+            SKILL.read_text(encoding="utf-8")
+            .split("## 1. Size")[1]
+            .split("## 2. Clarify")[0]
+        )
+        assert size_stage.split("```")[1].strip().startswith("Size: ")
+        assert "before the next tool call" in re.sub(r"\s+", " ", size_stage)
+
     def test_the_profile_line_waits_for_the_size_line(self):
         """Stage 0 runs first, so its one line of output has to be held back."""
         prose = _prose(SKILL)

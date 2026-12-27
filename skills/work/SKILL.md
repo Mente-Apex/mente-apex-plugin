@@ -131,9 +131,18 @@ Read the request and enough of the repository to judge it. Pick one:
   that is still fuzzy.
 
 State the size and the reason in one line and print it to the operator before any
-other stage output, as `Size: small, because <reason>`. The line in `log.md` does
-not replace it. Then proceed. The operator can overrule the pick at any time by
-saying so; do not ask them to confirm it.
+other stage output. Write this as a message, as soon as you have picked and before
+the next tool call:
+
+```
+Size: <small | normal | large>, because <reason>
+Profile: docs/work/profile.md, proof command `<proof command>`
+```
+
+This stage has not ended until that message is written. The line in `log.md` and
+the summary at the end do not replace it: the operator can overrule the pick at any
+time by saying so, and can only do that if they hear it before the build. Do not ask
+them to confirm it.
 
 - Small: no interview and no spec. Go straight to stage 4 with the request itself
   as the brief, then stage 5 without the conformance review, then stage 6.
