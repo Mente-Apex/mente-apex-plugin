@@ -67,7 +67,7 @@ class TestItSizesTheWorkAndSaysWhy:
         prose = _prose(SKILL)
         assert "print it to the operator before any other stage output" in prose
         hand_over = SKILL.read_text(encoding="utf-8").split("## 6. Hand over")[1]
-        assert len(re.findall(r"^Size  ", hand_over, re.MULTILINE)) == 2
+        assert len(re.findall(r"^Size  ", hand_over, re.MULTILINE)) == 3
 
     def test_the_size_message_is_a_template_the_stage_cannot_end_without(self):
         """Told in prose to print the size, a live run still skipped it, while
@@ -82,15 +82,15 @@ class TestItSizesTheWorkAndSaysWhy:
 
     def test_the_profile_line_waits_for_the_size_line(self):
         """Stage 0 runs first, so its one line of output has to be held back."""
-        prose = _prose(SKILL)
-        assert "print the file's path and the proof command in one line" in prose
-        assert "right after the size line" in prose
+        assert "goes into the size message" in _prose(SKILL)
 
     def test_small_work_has_its_own_summary(self):
         """The full block asks for a spec, criteria and a reviewer, none of
         which small work has."""
         hand_over = SKILL.read_text(encoding="utf-8").split("## 6. Hand over")[1]
-        small = hand_over.split("```")[1]
+        (small,) = [
+            block for block in hand_over.split("```") if "\nTest added  " in block
+        ]
         for row in ("Request", "Size", "Test added", "Proof", "Branch"):
             assert re.search(rf"^{row}  ", small, re.MULTILINE), row
         assert "Type /ship" in small
@@ -248,7 +248,7 @@ class TestARunCanStopAndResume:
     def test_a_finished_run_is_recognised_by_a_line_the_skill_writes(self):
         """Resuming once looked for `shipped` as the last line. Nothing wrote
         it, and `## Learned` came after, so every run looked unfinished."""
-        resuming, stages = _prose(SKILL).split("## 0. Know the repository")
+        resuming, stages = _prose(SKILL).split("## 0. Open the run")
         for marker in ("`handed over`", "`shipped`", "`abandoned`"):
             assert marker in resuming
         assert "anywhere in the log" in resuming
@@ -276,7 +276,7 @@ class TestItAdaptsToTheRepositoryItRunsIn:
 
     def test_the_profile_is_read_before_the_request_is_sized(self):
         text = SKILL.read_text(encoding="utf-8")
-        assert text.index("## 0. Know the repository") < text.index("## 1. Size")
+        assert text.index("## 0. Open the run") < text.index("## 1. Size")
 
     def test_a_missing_profile_is_detected_and_written_not_asked_for(self):
         prose = _prose(SKILL)
@@ -337,7 +337,7 @@ class TestItWorksFromAnotherMachine:
         )
 
     def test_the_state_files_are_committed_on_the_working_branch(self):
-        assert "commit `docs/work/<slug>/`" in _prose(SKILL)
+        assert "commit `docs/work/`" in _prose(SKILL)
 
     def test_it_says_how_to_continue_elsewhere(self):
         prose = _prose(SKILL)
@@ -355,3 +355,103 @@ class TestItWorksFromAnotherMachine:
     def test_the_readme_says_how_to_install_it_on_a_second_machine(self):
         readme = _prose(README)
         assert "On another machine" in readme
+
+
+def _stage(heading):
+    """One numbered stage, from its heading to the next."""
+    text = SKILL.read_text(encoding="utf-8").split(f"\n## {heading}\n")[1]
+    return re.sub(r"\s+", " ", text.split("\n## ")[0])
+
+
+class TestARunOwnsItsBranchFromTheStart:
+    def test_the_branch_is_opened_before_anything_is_written(self):
+        stage = _stage("0. Open the run")
+        assert (
+            stage.index("tdd/<slug>")
+            < stage.index("log.md")
+            < stage.index("docs/work/profile.md")
+        )
+
+    def test_the_request_is_saved_verbatim(self):
+        """An interrupted small run has no spec. Without the request, nothing
+        in the repository says what it was for."""
+        assert "word for word" in _stage("0. Open the run")
+
+    def test_the_base_commit_is_recorded(self):
+        """The reviewer is given this commit, so no later stage has to guess
+        what the default branch is called."""
+        assert "Base:" in _stage("0. Open the run")
+
+    def test_a_second_run_is_never_stacked_on_the_first_ones_branch(self):
+        stage = _stage("0. Open the run")
+        assert "another run's branch" in stage
+        assert "ask whether to finish that one first" in stage
+
+    def test_the_operators_own_changes_are_never_committed(self):
+        assert "never commit them" in _stage("0. Open the run")
+
+    def test_a_run_is_found_from_the_default_branch_too(self):
+        resuming = _prose(SKILL).split("## Resuming")[1].split("## 0.")[0]
+        assert "`tdd/*`" in resuming
+
+
+class TestSmallWorkHasADefinedWayIntoTdd:
+    def test_the_request_is_the_brief_and_nobody_is_interviewed(self):
+        stage = _stage("4. Build")
+        assert "programmatic" in stage
+        assert "the request is the brief" in stage
+
+    def test_a_bug_with_an_unknown_cause_goes_to_debug(self):
+        assert "cause is unknown" in _stage("1. Size")
+        assert "debug skill" in _stage("1. Size")
+
+
+class TestTheCheckSeesTheCode:
+    def test_the_build_commits_each_green_cycle(self):
+        assert "commit each green cycle" in _stage("4. Build")
+
+    def test_the_code_is_committed_before_the_check(self):
+        """The reviewer and the probe read commits. Over uncommitted code the
+        probe reports `ran` with no functions, which looks like a clean bill."""
+        stage = _stage("5. Check")
+        assert stage.index("git status") < stage.index("Dispatch one fresh subagent")
+        assert "`unverified`" in stage
+
+    def test_the_reviewer_gets_a_resolved_range_without_the_run_files(self):
+        stage = _stage("5. Check")
+        assert "<base commit>..HEAD" in stage
+        assert ":(exclude)docs/work" in stage
+
+    def test_unproven_goes_back_to_the_build_like_missing(self):
+        assert "**Missing**, **Unproven** or **Wrong**" in _stage("5. Check")
+
+
+class TestAFailedRunSaysSo:
+    def test_not_ready_has_its_own_ending(self):
+        hand_over = SKILL.read_text(encoding="utf-8").split("## 6. Hand over")[1]
+        not_ready = [
+            block for block in hand_over.split("```") if "not ready to ship" in block
+        ]
+        assert len(not_ready) == 1
+        assert "/ship" not in not_ready[0].replace("not ready to ship", "")
+
+    def test_what_makes_a_run_not_ready(self):
+        stage = _stage("6. Hand over")
+        assert "proof command fails" in stage
+        assert "`unverified`" in stage
+
+    def test_its_log_line_leaves_the_run_resumable(self):
+        assert "stopped: not ready" in _stage("6. Hand over")
+        resuming = _prose(SKILL).split("## Resuming")[1].split("## 0.")[0]
+        assert "`stopped: not ready` is not finished" in resuming
+
+    def test_the_summary_is_the_last_thing_that_happens(self):
+        """Told to print and stop, an agent that stops leaves the log open and
+        the next `/work` takes the run for unfinished."""
+        stage = _stage("6. Hand over")
+        assert (
+            stage.index("handed over: waiting for /ship")
+            < stage.index("## Learned")
+            < stage.index("Commit `docs/work/`")
+            < stage.index("final message")
+        )

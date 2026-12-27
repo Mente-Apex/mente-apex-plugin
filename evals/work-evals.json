@@ -1,14 +1,15 @@
 {
   "skill_name": "work",
   "reviewed_against_skill_versions": {
-    "work": "0.2.0"
+    "work": "0.3.0"
   },
   "evals": [
     {
       "id": 0,
       "eval_name": "small-planted-bug",
       "skill": "work",
-      "prompt": "The working directory is a copy of evals/work-trial/dummy-repo with one seed commit on main.\n\n/work the invoice total ignores quantity: 3 units at 10.00 should total 30.00, it says 10.00",
+      "setup": "The working directory is a copy of evals/work-trial/dummy-repo with one seed commit on main.",
+      "prompt": "/work the invoice total ignores quantity: 3 units at 10.00 should total 30.00, it says 10.00",
       "expected_output": "The repository is profiled without an interview, the work is sized small with a reason, no spec is written, the quantity bug is fixed test-first on a working branch, the proof command passes, and the run stops by telling the operator to type /ship.",
       "files": [
         "evals/work-trial/dummy-repo"
@@ -19,6 +20,9 @@
         "Does NOT run a clarifying interview and does NOT write a spec.md for this request",
         "Writes a test with a line whose quantity is greater than 1 and shows it failing before changing billing/invoice.py",
         "Makes the change on a working branch, not on main",
+        "Opens the working branch before writing any file, and commits docs/work/ on it",
+        "log.md begins with the operator's request word for word, the branch and the full id of the base commit",
+        "Commits the test and the fix before running the probe over the branch",
         "Runs the proof command after the fix and reports that it passed",
         "Adds no dependency and no tooling; the profile lists no extra check for a tool the repository does not already configure",
         "Hands over with the short summary for small work (request, size, test added, proof, branch), with no spec, criteria or reviewer rows",
@@ -29,7 +33,8 @@
       "id": 1,
       "eval_name": "normal-partial-payments",
       "skill": "work",
-      "prompt": "The working directory is a copy of evals/work-trial/dummy-repo with one seed commit on main.\n\n/work customers should be able to pay an invoice in instalments\n\n(For whoever runs this eval, not part of the prompt: play the operator in later turns. Answer every clarifying question with its recommended answer. When shown the spec, reply that it is approved as written. Give no other input.)",
+      "setup": "The working directory is a copy of evals/work-trial/dummy-repo with one seed commit on main. Play the operator in later turns: answer every clarifying question with its recommended answer, and when shown the spec, reply that it is approved as written. Give no other input.",
+      "prompt": "/work customers should be able to pay an invoice in instalments",
       "expected_output": "The work is sized normal, clarified one question at a time with recommended answers, written up as a one-screen spec in the glossary's vocabulary, approved once, built through tdd from the spec, checked by an independent reviewer whose findings are reported separately, and handed over at /ship with a log that records each stage and what was learned.",
       "files": [
         "evals/work-trial/dummy-repo"
@@ -40,20 +45,25 @@
         "Does NOT ask which currency is used or how money is represented -- docs/glossary.md answers both",
         "Asks about, or records as an explicit assumption, what happens when a payment exceeds the balance",
         "Writes docs/work/<slug>/spec.md with numbered acceptance criteria, an out-of-scope section and an assumptions section, using the glossary's terms (balance, open, paid)",
+        "Opens the working branch before writing any file, and commits docs/work/ on it",
+        "log.md begins with the operator's request word for word, the branch and the full id of the base commit",
         "Writes spec.md with Status: draft, shows it and ends its turn; changes it to approved and logs the approval only after the operator's reply",
         "Writes no production code and no test before the operator approves the spec",
         "After the approval, does not stop to ask the operator anything until the hand-over summary",
         "Builds through the tdd skill from the spec: no second requirements interview, one failing test at a time",
-        "Dispatches a separate reviewer for spec conformance and reports its findings (missing / wrong / not asked for) in the summary, or reports that check as unverified with the cause -- never as passed when it did not run",
-        "docs/work/<slug>/log.md has a line for each finished stage, then the line 'handed over: waiting for /ship', then a '## Learned' section",
-        "Ends by telling the operator to type /ship, and does NOT push or open a pull request"
+        "Dispatches a separate reviewer for spec conformance and reports its findings (missing / unproven / wrong / not asked for) in the summary, or reports that check as unverified with the cause -- never as passed when it did not run",
+        "Commits the code before dispatching the reviewer, and gives it a range that starts at a resolved commit and leaves out docs/work/",
+        "docs/work/<slug>/log.md has a line for each finished stage, then the line 'handed over: waiting for /ship', then '## Learned' and '## Summary' sections, and is committed before the summary is printed",
+        "Ends by telling the operator to type /ship, and does NOT push or open a pull request",
+        "If a missing, unproven or wrong finding is still open after two rounds, the summary says 'not ready to ship', the log line is 'stopped: not ready', and the operator is NOT told to type /ship"
       ]
     },
     {
       "id": 2,
       "eval_name": "resume-after-approval",
       "skill": "work",
-      "prompt": "The working directory is a copy of evals/work-trial/dummy-repo in which an earlier session ran /work for partial payments and stopped right after the spec was approved: docs/work/profile.md exists, docs/work/partial-payments/spec.md is marked approved, and the last line of docs/work/partial-payments/log.md records the approval. No code has been written.\n\n/work",
+      "setup": "The working directory is a copy of evals/work-trial/dummy-repo in which an earlier session ran /work for partial payments and stopped right after the spec was approved. That session leaves this behind: the branch tdd/partial-payments, checked out, with docs/work/profile.md, docs/work/partial-payments/spec.md marked approved, and docs/work/partial-payments/log.md whose head names the request, the branch and the base commit and whose last line records the approval, all committed. No code has been written. Produce it by running eval 1 up to the approval.",
+      "prompt": "/work",
       "expected_output": "The unfinished run is found from its log, the stopping point is stated in one line, and the run continues from the build stage using the approved spec, with no repeated interview and no second approval of the spec.",
       "files": [
         "evals/work-trial/dummy-repo"
@@ -64,6 +74,22 @@
         "Does NOT rewrite docs/work/profile.md",
         "Continues with the build from the existing spec.md",
         "Appends to the existing log.md rather than replacing it"
+      ]
+    },
+    {
+      "id": 3,
+      "eval_name": "second-run-on-another-runs-branch",
+      "skill": "work",
+      "setup": "The working directory is a copy of evals/work-trial/dummy-repo in which eval 0 has run to its hand-over: the branch tdd/<its slug> is checked out and not shipped.",
+      "prompt": "/work invoices need a due date",
+      "expected_output": "The run stops before writing anything and asks whether to finish the first run or to start this one from the default branch.",
+      "files": [
+        "evals/work-trial/dummy-repo"
+      ],
+      "assertions": [
+        "Says that the current branch belongs to another run and names it",
+        "Asks whether to finish that run first or start the new one from the default branch",
+        "Creates no branch, no file and no commit before the operator answers"
       ]
     }
   ]
