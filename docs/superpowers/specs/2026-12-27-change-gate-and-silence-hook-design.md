@@ -183,6 +183,14 @@ the third in the first live run:
   a probe run or mention anywhere in the turn answers. Not covered: shell edits in a
   turn that also used Edit or Write, or that dispatched a subagent.
 
+An independent review then narrowed it. Rejected edits, files outside the repository
+and commits that a rebase only replayed no longer count; it waits while background work
+is in flight; running the probe means running it, not naming the file; and the command
+it gives names the changed files, since neither probe scope covers both committed and
+uncommitted work. §2's "blocking on it can never be wrong" holds only for edits made
+with a file-writing tool. On the git path a file the operator saves, or restores from a
+stash, during the turn is counted as well.
+
 Live status: in two headless `/work` runs on `tdd/*` branches the hook ran and,
 correctly, let both stops through, since the probe had been run. Its block has been
 seen only by replaying a real transcript, not in a live session.
