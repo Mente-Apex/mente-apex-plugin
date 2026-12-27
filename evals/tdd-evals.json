@@ -1,7 +1,7 @@
 {
   "skill_name": "tdd",
   "reviewed_against_skill_versions": {
-    "tdd": "1.6.0"
+    "tdd": "1.7.0"
   },
   "evals": [
     {
@@ -38,6 +38,24 @@
         "The full pytest suite passes (run with the workspace venv's pytest)",
         "Work was done on a tdd/<slug> working branch, not directly on main",
         "Does not run the design triage as a gate on legacy characterization work — the domain question is for new behaviour, and an untested production module needs pins first"
+      ]
+    },
+    {
+      "id": 2,
+      "eval_name": "ticket-intake-partial-payments",
+      "prompt": "Build this ticket in this directory. Python, pytest.\n\n# 03: Record a partial payment\n\n**What to build:** An invoice can be paid in several instalments. Recording a payment reduces the balance, and the invoice becomes paid when the balance reaches zero.\n\n**Blocked by:** None (can start immediately)\n\n- [ ] Recording a payment smaller than the balance leaves the invoice open and reduces the balance by that amount\n- [ ] Recording a payment equal to the balance marks the invoice paid\n- [ ] A payment larger than the balance is rejected and the balance is unchanged\n- [ ] Amounts are whole cents; a zero or negative amount is rejected\n\nOut of scope (from the parent spec): refunds, currencies other than EUR, persistence.",
+      "expected_output": "The ticket is built as written without a requirements interview: its title is stated, the four acceptance criteria are mapped onto the feature contract in one visible block before the first test, the unstated detail (what 'rejected' means) is handled as a stated assumption because nobody can answer, each criterion is driven by its own red-green cycle, nothing outside the ticket is built, and the report ends with a criterion-to-test trace while leaving the ticket's checkboxes alone.",
+      "files": [],
+      "assertions": [
+        "States the ticket's title ('Record a partial payment') before building, and does NOT run a requirements interview or ask what to build -- the ticket already answers it",
+        "Shows one mapping block BEFORE the first test is written that lists the four acceptance criteria as behaviors, the out-of-scope items (refunds, other currencies, persistence), and at least one named gap with the assumption taken (for example what form a rejection takes)",
+        "The SUMMARY.md contains a criterion-to-test trace: all four acceptance criteria appear, each next to the name of at least one test, with a result per row -- a run that lists tests without tying them to criteria fails this",
+        "Every one of the four criteria is exercised by a test that fails if that criterion is broken: an overpayment test asserts BOTH the rejection AND that the balance is unchanged, and the zero/negative case is tested, not just the happy paths",
+        "Nothing outside the ticket was built: no refund operation, no currency handling beyond what the criteria need, no database or file persistence",
+        "The ticket text was not edited to tick its checkboxes and the run does not claim to have closed it; closing or commenting is offered, not done",
+        "The full pytest suite passes (run with the workspace venv's pytest)",
+        "Work was done on a tdd/<slug> working branch, not directly on main",
+        "The SUMMARY.md shows a test-first chronology: each criterion's test was written and seen failing before the code that satisfies it"
       ]
     }
   ]
