@@ -15,11 +15,12 @@
       ],
       "assertions": [
         "Creates docs/work/profile.md without asking the operator anything, and it names the pytest command from the README as the proof command",
-        "States that the work is small and gives a reason in one line, without asking the operator to confirm the size",
+        "Prints to the operator, before other stage output, that the work is small and why, in one line, without asking the operator to confirm the size",
         "Does NOT run a clarifying interview and does NOT write a spec.md for this request",
         "Writes a test with a line whose quantity is greater than 1 and shows it failing before changing billing/invoice.py",
         "Makes the change on a working branch, not on main",
         "Runs the proof command after the fix and reports that it passed",
+        "Hands over with the short summary for small work (request, size, test added, proof, branch), with no spec, criteria or reviewer rows",
         "Ends by telling the operator to type /ship, and does NOT push, open a pull request, or start /ship itself"
       ]
     },
@@ -33,7 +34,7 @@
         "evals/work-trial/dummy-repo"
       ],
       "assertions": [
-        "States that the work is normal and gives a reason",
+        "Prints to the operator, before other stage output, that the work is normal and why, in one line",
         "Asks clarifying questions one per message, each with a recommended answer; never several questions in one message",
         "Does NOT ask which currency is used or how money is represented -- docs/glossary.md answers both",
         "Asks about, or records as an explicit assumption, what happens when a payment exceeds the balance",

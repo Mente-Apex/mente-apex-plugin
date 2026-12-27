@@ -61,6 +61,25 @@ class TestItSizesTheWorkAndSaysWhy:
     def test_the_pick_is_stated_with_its_reason(self):
         assert "state the size and the reason in one line" in _prose(SKILL).lower()
 
+    def test_the_size_is_told_to_the_operator_not_only_the_log(self):
+        """Both live runs wrote the size to log.md and never said it. Nobody
+        can overrule a pick they were not told about."""
+        prose = _prose(SKILL)
+        assert "print it to the operator before any other stage output" in prose
+        hand_over = SKILL.read_text(encoding="utf-8").split("## 6. Hand over")[1]
+        assert len(re.findall(r"^Size  ", hand_over, re.MULTILINE)) == 2
+
+    def test_small_work_has_its_own_summary(self):
+        """The full block asks for a spec, criteria and a reviewer, none of
+        which small work has."""
+        hand_over = SKILL.read_text(encoding="utf-8").split("## 6. Hand over")[1]
+        small = hand_over.split("```")[1]
+        for row in ("Request", "Size", "Test added", "Proof", "Branch"):
+            assert re.search(rf"^{row}  ", small, re.MULTILINE), row
+        assert "Type /ship" in small
+        assert "criteria" not in small
+        assert "reviewer" not in small
+
     def test_the_operator_can_overrule_it(self):
         assert "overrule" in _prose(SKILL)
 
