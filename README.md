@@ -102,9 +102,10 @@ rebase-merges rewrite commits and are invisible to the local ancestor check.
 files and is about to end without the complexity probe having run and without a word about
 why, the agent is sent back once to run it or to say why there is no output. Files written
 through the shell count too: git is asked what changed since the turn began. It never reads
-the numbers: a probe run of any status passes, and so does one sentence that mentions the
-probe. It is silent on every other branch, never blocks the same stop twice, and lets the stop
-through on anything it cannot read. Set `MENTE_APEX_CYCLE_GATE_HOOK=off` to disable it.
+the numbers: a probe run of any status passes, and so does one sentence about the probe. Git
+cannot say who changed a file, so one you save in your editor while the agent is using the
+shell counts too. It is silent on every other branch and while background work is running,
+never blocks the same stop twice, and lets the stop through on anything it cannot read. Set `MENTE_APEX_CYCLE_GATE_HOOK=off` to disable it.
 
 ## Installation
 

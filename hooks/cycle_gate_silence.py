@@ -8,13 +8,22 @@ it was never started. This hook can. Claude Code runs it when the agent tries
 to end its turn and hands it the session transcript.
 
 It checks that an answer exists, never what the answer says. A probe run of
-any status passes. One sentence that mentions the probe passes. Only saying
+any status passes. One sentence about the probe passes. Only saying
 nothing sends the agent back, and what it is sent back to do is the thing the
 `/tdd` skill already asks for in REFACTOR.
 
 An agent can also write code through the shell, where no file-writing tool
 call shows it. When a turn has none, the hook asks git which files were written
-since the turn began, rather than guess at what a shell command did.
+since the turn began, rather than guess at what a shell command did. Git knows
+what changed, not who changed it: a file the operator saves in an editor during
+such a turn, or brings back with `git stash pop`, is counted too. The message
+says "changed during this turn" for that reason, and the cost is one sentence.
+
+Known ways it lets silence through: a message the operator queues while the agent
+is working starts a new turn, so edits before it are forgotten; so does a
+compaction summary the harness does not mark as one. A shell task that never
+ends, a dev server say, keeps the session "waiting" and the hook quiet. Shell
+edits in a turn that also used a file-writing tool are not looked for.
 
 Everything this hook does not recognise is a pass with a line on stderr. The
 transcript's shape belongs to the harness and can change under us; a guard
@@ -26,6 +35,7 @@ Stdlib only: the launcher may resolve to a bare system interpreter.
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -94,6 +104,28 @@ _MEASURABLE_SUFFIXES = frozenset(
         ".tsx",
     }
 )
+
+# The script handed to something that runs it: the launcher, a Python, `uv run`,
+# or a variable that may hold any of them. `ls` and `cat` of it are not runs. A
+# pattern rather than a shell parser, which gives up on the first apostrophe.
+_PROBE_RUN = re.compile(
+    r"""(?:mente-python|\bpython[\d.]*|\buv\s+run|\$\{?\w+\}?)["']?  # the runner
+        (?:\s+-[\w-]+)*\s+                                         # its options
+        (?:"(?:[^"]*/)?|'(?:[^']*/)?|(?:[^\s"']*/)?)               # the directory
+    """ + re.escape(PROBE_SCRIPT),
+    re.VERBOSE,
+)
+
+# "Probe" is also a Kubernetes word. A sentence counts when it names this probe
+# in full, or says of a probe what one would say of this one.
+_NAMES_THE_PROBE = re.compile(r"complexity[\s_-]*probe", re.IGNORECASE)
+_SAYS_PROBE = re.compile(r"\bprobe\b", re.IGNORECASE)
+_SAYS_WHAT_BECAME_OF_IT = re.compile(
+    r"\b(?:no|not|nothing|cannot|without|skip\w*|ran|run|running|unverified"
+    r"|unavailable|absent|degraded|measur\w*|lizard|complexity)\b|n['\u2019]t\b",
+    re.IGNORECASE,
+)
+_SENTENCE_END = re.compile(r"[.!?](?:\s|$)|\n")
 
 _ENTRY_TYPES = frozenset({"user", "assistant"})
 
@@ -243,12 +275,28 @@ def _blocks_of(entry: dict) -> list[dict]:
     return [block for block in content if isinstance(block, dict)]
 
 
+def _is_the_harness_speaking(entry: dict, blocks: list[dict]) -> bool:
+    if any(entry.get(mark) for mark in ("isMeta", "isCompactSummary", "isSidechain")):
+        return True
+    origin = entry.get("origin")
+    # The origin alone does not settle it: a project session delivers the
+    # operator's own messages under the same one.
+    return (
+        isinstance(origin, dict)
+        and origin.get("kind") == "task-notification"
+        and any("<task-notification>" in str(block.get("text")) for block in blocks)
+    )
+
+
 def _starts_a_turn(entry: dict) -> bool:
-    """A `user` entry a person caused. Tool results are recorded as `user`
-    entries too, and reading one as a new turn would hide the edits before it."""
-    if entry.get("type") != "user" or entry.get("isMeta"):
+    """A `user` entry a person caused. Tool results, background-task notices and
+    compaction summaries are recorded as `user` entries too, and reading one as
+    a new turn would hide the edits before it."""
+    if entry.get("type") != "user":
         return False
     blocks = _blocks_of(entry)
+    if _is_the_harness_speaking(entry, blocks):
+        return False
     return bool(blocks) and all(block.get("type") != "tool_result" for block in blocks)
 
 
@@ -311,11 +359,16 @@ def _runs_the_probe(block: dict) -> bool:
         return False
     tool_input = block.get("input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    return isinstance(command, str) and PROBE_SCRIPT in command
+    return isinstance(command, str) and bool(_PROBE_RUN.search(command))
 
 
 def _mentions_the_probe(text) -> bool:
-    return isinstance(text, str) and "probe" in text.lower()
+    if not isinstance(text, str):
+        return False
+    return bool(_NAMES_THE_PROBE.search(text)) or any(
+        _SAYS_PROBE.search(sentence) and _SAYS_WHAT_BECAME_OF_IT.search(sentence)
+        for sentence in _SENTENCE_END.split(text)
+    )
 
 
 def _answers(block: dict) -> bool:
@@ -359,13 +412,15 @@ def _block_reason(files: list[Path], root: Path) -> str:
     listed = ", ".join(paths[:5]) + (" and others" if len(paths) > 5 else "")
     launcher = shlex.quote(str(PLUGIN_ROOT / "bin" / "mente-python"))
     probe = shlex.quote(str(PLUGIN_ROOT / "scripts" / PROBE_SCRIPT))
+    # The files by name, not a scope: `working-tree` misses what the turn
+    # committed, `merge-base` misses what it did not.
+    targets = " ".join(shlex.quote(str(file)) for file in files)
     return (
-        f"Cycle-gate: this turn edited {listed} and ended without a complexity "
-        "measurement or a word about one. Run\n"
-        f"    sh {launcher} {probe} --scope working-tree --gate\n"
+        f"Cycle-gate: {listed} changed during this turn, and it ended without a "
+        "complexity measurement or a word about one. Run\n"
+        f"    sh {launcher} {probe} --gate {targets}\n"
         "and report what it prints, or state in one line why there is no probe "
-        "output (no probe for this language, tool absent, nothing measurable "
-        "changed). Either is a complete answer and the numbers never block. "
+        "output (no probe for this language, tool absent, not your change). Either is a complete answer and the numbers never block. "
         f"To disable this check set {SWITCH}=off."
     )
 
@@ -382,6 +437,10 @@ def decide(
     if str(environ.get(SWITCH, "")).strip().lower() in _OFF_VALUES:
         return _passes()
     if payload.get("stop_hook_active"):
+        return _passes()
+    if payload.get("background_tasks"):
+        # Paused, not done: Claude Code lists only tasks still in flight, and
+        # the stop after the last of them comes back here.
         return _passes()
     cwd = payload.get("cwd") or "."
     branch = branch_of(cwd)

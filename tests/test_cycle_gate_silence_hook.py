@@ -141,6 +141,7 @@ class TestSilenceBlocks:
         assert "$CLAUDE_PLUGIN_ROOT" not in reason
         shell, launcher, probe, *_ = self._command_in(reason)
         assert shell == "sh"
+        assert "changed during this turn" in reason
         assert Path(launcher) == PLUGIN_ROOT / "bin" / "mente-python"
         assert Path(probe) == PLUGIN_ROOT / "scripts" / "complexity_probe.py"
         assert Path(launcher).is_file() and Path(probe).is_file()
@@ -260,6 +261,125 @@ class TestOnlyAnEditThatHappenedHereCounts:
         assert readable >= cycle_gate_silence._MEASURABLE_SUFFIXES
         assert {".mjs", ".cjs", ".cxx"} <= cycle_gate_silence._MEASURABLE_SUFFIXES
         assert "NotebookEdit" not in cycle_gate_silence._FILE_WRITING_TOOLS
+
+
+class TestAPausedSessionIsNotADoneOne:
+    def test_it_waits_while_a_background_task_is_in_flight(self, transcript):
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/a.py"))),
+            background_tasks=[{"id": "b", "type": "shell", "status": "running"}],
+        )
+
+        assert not decision.blocks
+
+    def test_an_empty_task_list_is_a_finished_session(self, transcript):
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/a.py"))), background_tasks=[]
+        )
+
+        assert decision.blocks
+
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            {
+                **prompt("<task-notification>done</task-notification>"),
+                "origin": {"kind": "task-notification"},
+            },
+            {**prompt("This session is being continued"), "isCompactSummary": True},
+            {**prompt("look for callers"), "isSidechain": True},
+            {**prompt("a hook said something"), "isMeta": True},
+        ],
+        ids=["notification", "compaction", "subagent prompt", "meta"],
+    )
+    def test_what_the_harness_writes_does_not_start_a_turn(self, transcript, entry):
+        """Otherwise the edit waited for above is forgotten on the wake-up."""
+        decision = decide(
+            transcript(
+                prompt(), assistant(edit("src/a.py")), entry, assistant(say("Done."))
+            )
+        )
+
+        assert decision.blocks
+
+    def test_a_person_speaking_through_a_notification_does(self, transcript):
+        """Project sessions deliver the operator's messages under the same
+        origin; only the harness's own envelope is discounted."""
+        entry = {**prompt("now explain it"), "origin": {"kind": "task-notification"}}
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/a.py")), entry, assistant(say("")))
+        )
+
+        assert not decision.blocks
+
+
+class TestWhatCountsAsAnAnswer:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            PROBE_COMMAND,
+            "P=/plugin; sh $P/bin/mente-python $P/scripts/complexity_probe.py --gate",
+            "cd /repo && python3 -I scripts/complexity_probe.py | tail -3",
+            "uv run --no-project python scripts/complexity_probe.py",
+            "uv run scripts/complexity_probe.py",
+            "out=$(sh /p/bin/mente-python /p/scripts/complexity_probe.py)",
+            "echo it's green; python3 scripts/complexity_probe.py",
+        ],
+    )
+    def test_running_the_probe(self, transcript, command):
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/a.py")), assistant(bash(command)))
+        )
+
+        assert not decision.blocks
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "ls scripts/complexity_probe.py",
+            "cat /plugin/scripts/complexity_probe.py",
+            "uv run pytest tests/test_complexity_probe.py",
+            "grep -n scope scripts/complexity_probe.py",
+        ],
+    )
+    def test_naming_the_script_is_not_running_it(self, transcript, command):
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/a.py")), assistant(bash(command)))
+        )
+
+        assert decision.blocks
+
+    @pytest.mark.parametrize(
+        "sentence",
+        [
+            "No probe for this language.",
+            "Probe skipped: lizard is absent.",
+            "The complexity probe is pointless here.",
+            "probe: unverified",
+            "I couldn't run the probe.",
+            "`complexity_probe.py` printed CC 2.",
+        ],
+    )
+    def test_a_sentence_about_the_probe(self, transcript, sentence):
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/a.py")), assistant(say(sentence)))
+        )
+
+        assert not decision.blocks
+
+    @pytest.mark.parametrize(
+        "sentence",
+        [
+            "Added the k8s readiness probe endpoint.",
+            "The health probe returns 200. All tests ran.",
+        ],
+    )
+    def test_a_sentence_about_some_other_probe(self, transcript, sentence):
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/a.py")), assistant(say(sentence)))
+        )
+
+        assert decision.blocks
 
 
 class TestAnAnswerOfAnyKindPasses:
@@ -776,6 +896,71 @@ class TestTheShippedDeclaration:
             < cycle_gate_silence.HOOK_TIMEOUT_SECONDS
         )
 
+    @staticmethod
+    def _stop_in(repo, transcript_path, environment=None):
+        """Runs the declaration the way Claude Code does: through a shell."""
+        payload = {
+            "hook_event_name": "Stop",
+            "cwd": str(repo),
+            "transcript_path": transcript_path,
+            "stop_hook_active": False,
+        }
+        inherited = {
+            name: value
+            for name, value in os.environ.items()
+            if name != cycle_gate_silence.SWITCH
+        }
+        return subprocess.run(
+            ["/bin/sh", "-c", declared_command()["command"]],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            cwd=repo,
+            env={
+                **inherited,
+                "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT),
+                **(environment or {}),
+            },
+        )
+
+    def test_with_no_usable_python_it_is_silent(self, repo, transcript, tmp_path):
+        """The launcher's diagnosis is right for a command someone typed. On
+        every stop of every session it is noise about a check nobody asked for."""
+        empty = tmp_path / "no-interpreters"
+        empty.mkdir()
+        (empty / "sh").symlink_to("/bin/sh")
+
+        completed = self._stop_in(
+            repo, transcript(prompt()), environment={"PATH": str(empty)}
+        )
+
+        assert (completed.returncode, completed.stdout, completed.stderr) == (0, "", "")
+
+    @pytest.mark.parametrize("commits", [False, True], ids=["uncommitted", "committed"])
+    def test_the_command_it_gives_measures_the_file_it_names(
+        self, repo, transcript, commits
+    ):
+        run("git", "switch", "-c", "tdd/partial-payments", cwd=repo)
+        source = repo / "with space"
+        source.mkdir()
+        (source / "pay.py").write_text("def pay(amount):\n    return amount\n")
+        if commits:
+            run("git", "add", "-A", cwd=repo)
+            run("git", "commit", "-m", "green", cwd=repo)
+
+        stopped = self._stop_in(
+            repo,
+            transcript(prompt_at(time.time() - 60), assistant(bash("make code"))),
+        )
+        reason = json.loads(stopped.stdout)["reason"]
+        (command,) = [line for line in reason.splitlines() if "--gate" in line]
+        measured = subprocess.run(
+            ["/bin/sh", "-c", command], capture_output=True, text=True, cwd=source
+        )
+
+        assert "with space/pay.py" in reason
+        assert "measured 1 function(s)" in measured.stdout, measured
+
     def test_the_session_start_hook_is_still_declared(self):
         declaration = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))
 
@@ -787,32 +972,9 @@ class TestTheShippedDeclaration:
     ):
         run("git", "switch", "-c", "tdd/partial-payments", cwd=repo)
         (repo / "a.py").write_text("x = 1\n")
-        argv = shlex.split(
-            declared_command()["command"].replace(
-                "${CLAUDE_PLUGIN_ROOT}", str(PLUGIN_ROOT)
-            )
-        )
-        payload = {
-            "hook_event_name": "Stop",
-            "cwd": str(repo),
-            "transcript_path": transcript(
-                prompt_at(time.time() - 60), assistant(tool_call)
-            ),
-            "stop_hook_active": False,
-        }
-        environment = {
-            key: value
-            for key, value in os.environ.items()
-            if key != cycle_gate_silence.SWITCH
-        }
 
-        completed = subprocess.run(
-            argv,
-            input=json.dumps(payload),
-            capture_output=True,
-            text=True,
-            cwd=repo,
-            env=environment,
+        completed = self._stop_in(
+            repo, transcript(prompt_at(time.time() - 60), assistant(tool_call))
         )
 
         assert completed.returncode == 0, completed.stderr
