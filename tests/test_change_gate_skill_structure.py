@@ -127,6 +127,16 @@ class TestSpecConformanceIsAnIndependentRead:
         assert "does that the spec did not ask for" in brief
         assert "implemented but wrong" in brief
 
+    def test_code_no_test_would_miss_has_its_own_heading(self):
+        """Filed under Missing it reads as unbuilt; left in prose, a caller that
+        acts on headings never sees it."""
+        assert "\n## Unproven\n" in CONFORMANCE_BRIEF.read_text(encoding="utf-8")
+
+    def test_the_range_is_a_resolved_commit_without_the_run_files(self):
+        brief = _prose(CONFORMANCE_BRIEF)
+        assert "<base commit>..HEAD" in brief
+        assert "docs/work/" in brief
+
     def test_every_finding_quotes_the_spec(self):
         assert "quote the spec line" in _prose(CONFORMANCE_BRIEF).lower()
 

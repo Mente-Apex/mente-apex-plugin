@@ -98,7 +98,8 @@ as `file:line` with a severity. No subagents and no report file.
 Only when a spec was named. Otherwise the row is `unverified`: no spec named.
 
 Dispatch one fresh subagent with [agents/conformance.md](agents/conformance.md) as
-its brief, the spec's path or text, and the range. Do not pass it anything this
+its brief, the spec's path or text, the range with its merge-base resolved to a commit,
+and the default branch's name. Do not pass it anything this
 session concluded: not a summary of the build, not `/tdd`'s criterion-to-test
 table, not the results of checks 1 to 4. That table is the builder's claim, and
 this check exists to test it. If the subagent cannot be started or fails, the row
