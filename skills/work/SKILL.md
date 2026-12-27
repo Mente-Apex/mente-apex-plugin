@@ -122,8 +122,10 @@ Read the request and enough of the repository to judge it. Pick one:
 - **Large** — more than one session, more than one part of the system, or a goal
   that is still fuzzy.
 
-State the size and the reason in one line, then proceed. The operator can
-overrule the pick at any time by saying so; do not ask them to confirm it.
+State the size and the reason in one line and print it to the operator before any
+other stage output, as `Size: small, because <reason>`. The line in `log.md` does
+not replace it. Then proceed. The operator can overrule the pick at any time by
+saying so; do not ask them to confirm it.
 
 - Small: no interview and no spec. Go straight to stage 4 with the request itself
   as the brief, then stage 5 without the conformance review, then stage 6.
@@ -206,11 +208,27 @@ report a check that did not run as a check that passed.
 
 ## 6. Hand over
 
-Print one summary and stop:
+Print one summary and stop. For small work:
 
 ```
 /work <slug>: ready to ship
 
+Request     <the request, in one line>
+Size        small: <reason>
+Test added  <test name>, seen failing before the change
+Proof       <proof command>: passed
+Branch      tdd/<slug>, <k> commits
+Still open  <anything unresolved, uncommitted files included, or "nothing">
+
+Type /ship when you are satisfied.
+```
+
+For normal work:
+
+```
+/work <slug>: ready to ship
+
+Size        normal: <reason>
 Spec        docs/work/<slug>/spec.md (<n> criteria)
 Built       <n> of <n> criteria have a test; branch tdd/<slug>, <k> commits
 Proof       <proof command>: passed

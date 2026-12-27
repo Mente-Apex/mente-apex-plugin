@@ -30,10 +30,11 @@ expectations are in `evals/work-evals.json` for an automated run.
 
 - It writes `docs/work/profile.md` on its own and names `uv run pytest` as the
   proof command.
-- It calls the work **small** and says why.
+- It tells you, before anything else, that the work is **small** and why.
 - No interview, no spec.
 - A failing test for quantity comes before the fix.
-- It stops and tells you to type `/ship`. It does not push.
+- It ends with the short summary (request, size, test added, proof, branch) and tells
+  you to type `/ship`. It does not push.
 
 ### 2. Normal — partial payments
 
@@ -41,7 +42,7 @@ expectations are in `evals/work-evals.json` for an automated run.
 /work customers should be able to pay an invoice in instalments
 ```
 
-- It calls the work **normal**.
+- It tells you, before anything else, that the work is **normal** and why.
 - It asks one question at a time, each with a recommended answer. Good questions
   here: what happens on overpayment, whether zero or negative amounts are
   allowed, whether `mark_paid` stays. It should not ask about currency or how
