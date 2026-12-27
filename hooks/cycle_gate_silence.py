@@ -26,6 +26,7 @@ Stdlib only: the launcher may resolve to a bare system interpreter.
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -50,6 +51,10 @@ _OFF_VALUES = frozenset({"off", "0", "false", "no"})
 WORKING_BRANCH_PREFIX = "tdd/"
 
 PROBE_SCRIPT = "complexity_probe.py"
+
+# Claude Code sets $CLAUDE_PLUGIN_ROOT for hooks, not for the agent's shell, so
+# the command this hook hands over spells its paths out.
+PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 _FILE_WRITING_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 _SHELL_TOOL = "Bash"
 _SUBAGENT_TOOLS = frozenset({"Agent", "Task"})
@@ -304,11 +309,12 @@ def _may_have_written_through_the_shell(blocks: list[dict]) -> bool:
 
 def _block_reason(paths: list[str]) -> str:
     listed = ", ".join(paths[:5]) + (" and others" if len(paths) > 5 else "")
+    launcher = shlex.quote(str(PLUGIN_ROOT / "bin" / "mente-python"))
+    probe = shlex.quote(str(PLUGIN_ROOT / "scripts" / PROBE_SCRIPT))
     return (
         f"Cycle-gate: this turn edited {listed} and ended without a complexity "
         "measurement or a word about one. Run\n"
-        '    sh "$CLAUDE_PLUGIN_ROOT/bin/mente-python" '
-        f'"$CLAUDE_PLUGIN_ROOT/scripts/{PROBE_SCRIPT}" --scope working-tree --gate\n'
+        f"    sh {launcher} {probe} --scope working-tree --gate\n"
         "and report what it prints, or state in one line why there is no probe "
         "output (no probe for this language, tool absent, nothing measurable "
         "changed). Either is a complete answer and the numbers never block. "
