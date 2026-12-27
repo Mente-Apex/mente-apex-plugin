@@ -223,6 +223,8 @@ def test_the_budget_leaves_room_under_the_declared_hook_timeout():
         for groups in declared["hooks"].values()
         for group in groups
         for hook in group["hooks"]
+        # The plugin declares other hooks now; each mirrors its own module.
+        if "merged_branch.py" in hook["command"]
     ]
     assert timeouts == [merged_branch.HOOK_TIMEOUT_SECONDS]
 

@@ -1,0 +1,471 @@
+"""Behaviour of the Stop hook that enforces the cycle-gate's one blocking rule.
+
+Verdict §2 ruled that the complexity probe's numbers never block and that
+silence does: code was written under `/tdd` and the probe was neither run nor
+explained. `scripts/complexity_probe.py` records why its own CLI could not
+enforce that — a process cannot observe that it was never started. This hook
+can, because the harness hands it the session transcript.
+
+The transcript's shape belongs to Claude Code, not to this plugin. So half of
+these tests pin the opposite direction: on anything the hook does not
+recognise it lets the stop through and says so. A guard that blocks when it is
+confused gets uninstalled, and then there is no guard.
+"""
+
+import io
+import json
+import os
+import shlex
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import cycle_gate_silence
+
+PLUGIN_ROOT = Path(__file__).resolve().parents[1]
+HOOKS_JSON = PLUGIN_ROOT / "hooks" / "hooks.json"
+PROBE_COMMAND = (
+    'sh "$CLAUDE_PLUGIN_ROOT/bin/mente-python" '
+    '"$CLAUDE_PLUGIN_ROOT/scripts/complexity_probe.py" --scope working-tree --gate'
+)
+
+
+def prompt(text="add partial payments"):
+    return {"type": "user", "message": {"role": "user", "content": text}}
+
+
+def tool_result():
+    """How the harness records a tool's output: a `user` entry that no person
+    typed. It must not be mistaken for the start of a new turn."""
+    return {
+        "type": "user",
+        "message": {
+            "role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}],
+        },
+    }
+
+
+def assistant(*blocks, **extra):
+    return {
+        "type": "assistant",
+        "message": {"role": "assistant", "content": list(blocks)},
+        **extra,
+    }
+
+
+def edit(path, tool="Edit"):
+    return {"type": "tool_use", "id": "t", "name": tool, "input": {"file_path": path}}
+
+
+def bash(command):
+    return {
+        "type": "tool_use",
+        "id": "t",
+        "name": "Bash",
+        "input": {"command": command},
+    }
+
+
+def say(text):
+    return {"type": "text", "text": text}
+
+
+@pytest.fixture
+def transcript(tmp_path):
+    def write(*entries):
+        path = tmp_path / "session.jsonl"
+        path.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+        return str(path)
+
+    return write
+
+
+def decide(transcript_path, branch="tdd/partial-payments", environ=None, **payload):
+    return cycle_gate_silence.decide(
+        {"transcript_path": transcript_path, "cwd": "/repo", **payload},
+        branch_of=lambda cwd: branch,
+        environ=environ if environ is not None else {},
+    )
+
+
+class TestSilenceBlocks:
+    def test_code_edited_and_the_probe_never_mentioned(self, transcript):
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/payments.py")), tool_result())
+        )
+
+        assert decision.blocks
+
+    def test_the_reason_tells_the_agent_both_ways_out(self, transcript):
+        decision = decide(transcript(prompt(), assistant(edit("src/payments.py"))))
+
+        assert "complexity_probe.py" in decision.reason
+        assert "--gate" in decision.reason
+        assert "or state" in decision.reason
+        assert "src/payments.py" in decision.reason
+
+    def test_a_probe_run_before_the_last_edit_does_not_cover_it(self, transcript):
+        """The rule is per green cycle. A measurement taken before the code
+        changed again is a measurement of other code."""
+        decision = decide(
+            transcript(
+                prompt(),
+                assistant(edit("src/payments.py")),
+                assistant(bash(PROBE_COMMAND)),
+                assistant(edit("src/payments.py")),
+            )
+        )
+
+        assert decision.blocks
+
+    @pytest.mark.parametrize("tool", ["Write", "MultiEdit"])
+    def test_every_file_writing_tool_counts_as_an_edit(self, transcript, tool):
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/payments.py", tool=tool)))
+        )
+
+        assert decision.blocks
+
+    def test_an_earlier_turns_probe_does_not_cover_this_turn(self, transcript):
+        decision = decide(
+            transcript(
+                prompt(),
+                assistant(edit("src/a.py")),
+                assistant(bash(PROBE_COMMAND)),
+                prompt("now the refund path"),
+                assistant(edit("src/b.py")),
+            )
+        )
+
+        assert decision.blocks
+
+
+class TestAnAnswerOfAnyKindPasses:
+    def test_the_probe_ran_after_the_last_edit(self, transcript):
+        decision = decide(
+            transcript(
+                prompt(),
+                assistant(edit("src/payments.py")),
+                tool_result(),
+                assistant(bash(PROBE_COMMAND)),
+            )
+        )
+
+        assert not decision.blocks
+
+    def test_a_stated_reason_after_the_last_edit(self, transcript):
+        """Verdict §2: `unverified` with a reason is a complete answer. The
+        hook checks that something was said, never whether it was good."""
+        decision = decide(
+            transcript(
+                prompt(),
+                assistant(edit("src/payments.py")),
+                assistant(say("No complexity probe this cycle: lizard is absent.")),
+            )
+        )
+
+        assert not decision.blocks
+
+    def test_a_reason_in_the_final_message_the_transcript_has_not_caught_up_to(
+        self, transcript
+    ):
+        """Claude Code writes the transcript asynchronously and documents that
+        it can lag. The final message arrives in the hook input itself, so a
+        reason given there counts even when the file does not show it yet."""
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/payments.py"))),
+            last_assistant_message="Green. Probe skipped: no backend for this file.",
+        )
+
+        assert not decision.blocks
+
+    def test_a_reason_given_before_the_edit_is_not_an_answer_for_it(self, transcript):
+        decision = decide(
+            transcript(
+                prompt(),
+                assistant(say("I will run the probe after this cycle.")),
+                assistant(edit("src/payments.py")),
+            )
+        )
+
+        assert decision.blocks
+
+
+class TestOutsideItsScopeItIsSilent:
+    @pytest.mark.parametrize("branch", ["main", "feat/payments", "ship/x", None])
+    def test_only_a_tdd_working_branch_is_in_scope(self, transcript, branch):
+        """Verdict §2 scopes the rule to agent-written code under `/tdd`. The
+        working branch `/tdd` opens is the cheapest honest signal of that."""
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/payments.py"))), branch=branch
+        )
+
+        assert not decision.blocks
+
+    @pytest.mark.parametrize(
+        "path", ["README.md", "docs/spec.md", "pyproject.toml", "data/rates.json"]
+    )
+    def test_files_the_probe_cannot_measure_are_not_its_business(
+        self, transcript, path
+    ):
+        decision = decide(transcript(prompt(), assistant(edit(path))))
+
+        assert not decision.blocks
+
+    def test_a_turn_that_edited_nothing(self, transcript):
+        decision = decide(transcript(prompt(), assistant(say("Here is the plan."))))
+
+        assert not decision.blocks
+
+    def test_an_earlier_turns_silence_is_not_reopened(self, transcript):
+        decision = decide(
+            transcript(
+                prompt(),
+                assistant(edit("src/a.py")),
+                prompt("thanks, what does that function do?"),
+                assistant(say("It splits a payment.")),
+            )
+        )
+
+        assert not decision.blocks
+
+    def test_a_subagents_edits_are_its_own_sessions_business(self, transcript):
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/payments.py"), isSidechain=True))
+        )
+
+        assert not decision.blocks
+
+    @pytest.mark.parametrize("value", ["off", "OFF", "0", "false", "no"])
+    def test_the_operator_can_switch_it_off(self, transcript, value):
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/payments.py"))),
+            environ={cycle_gate_silence.SWITCH: value},
+        )
+
+        assert not decision.blocks
+
+
+class TestItCannotHoldASessionHostage:
+    def test_it_blocks_a_stop_once_and_never_twice_in_a_row(self, transcript):
+        """`stop_hook_active` is true when this stop is itself the result of a
+        Stop hook's block. Whatever the agent did with the first block, the
+        second attempt goes through: a wrong reading costs one extra step."""
+        decision = decide(
+            transcript(prompt(), assistant(edit("src/payments.py"))),
+            stop_hook_active=True,
+        )
+
+        assert not decision.blocks
+
+
+class TestItFailsOpenAndSaysSo:
+    def test_no_transcript_path(self):
+        decision = cycle_gate_silence.decide(
+            {"cwd": "/repo"}, branch_of=lambda cwd: "tdd/x", environ={}
+        )
+
+        assert not decision.blocks
+        assert "unverified" in decision.note
+
+    def test_a_transcript_that_is_not_there(self, tmp_path):
+        decision = decide(str(tmp_path / "gone.jsonl"))
+
+        assert not decision.blocks
+        assert "unverified" in decision.note
+
+    def test_a_transcript_in_a_shape_it_does_not_recognise(self, tmp_path):
+        """The format is the harness's to change. Lines that parse but carry
+        none of the fields this hook reads must not be taken for an empty
+        turn: an empty turn is a fact, an unreadable one is not."""
+        path = tmp_path / "session.jsonl"
+        path.write_text('{"kind": "turn", "items": []}\n{"kind": "turn"}\n')
+
+        decision = decide(str(path))
+
+        assert not decision.blocks
+        assert "unverified" in decision.note
+
+    def test_lines_that_are_not_json_are_skipped_not_fatal(self, tmp_path):
+        path = tmp_path / "session.jsonl"
+        path.write_text(
+            "not json\n"
+            + json.dumps(prompt())
+            + "\n"
+            + json.dumps(assistant(edit("src/payments.py")))
+            + "\n"
+        )
+
+        assert decide(str(path)).blocks
+
+    def test_a_readable_quiet_turn_carries_no_note(self, transcript):
+        """Silence is the product, as in the SessionStart hook: a note on
+        every stop is a note nobody reads."""
+        decision = decide(transcript(prompt(), assistant(say("Done."))))
+
+        assert decision.note == ""
+
+
+def run_main(monkeypatch, capsys, stdin_text, branch="tdd/x"):
+    monkeypatch.setattr("sys.stdin", io.StringIO(stdin_text))
+    monkeypatch.setattr(cycle_gate_silence, "current_branch", lambda cwd: branch)
+    monkeypatch.delenv(cycle_gate_silence.SWITCH, raising=False)
+    exit_code = cycle_gate_silence.main()
+    return exit_code, capsys.readouterr()
+
+
+class TestTheProcessContract:
+    def test_a_block_is_a_decision_on_stdout_with_exit_zero(
+        self, transcript, monkeypatch, capsys
+    ):
+        """Not exit code 2. Claude Code downgrades a Stop hook's exit 2 to a
+        non-blocking error when stderr looks like a missing script, so the
+        documented JSON decision is the form that cannot be misread."""
+        payload = {
+            "transcript_path": transcript(prompt(), assistant(edit("src/a.py"))),
+            "cwd": "/repo",
+        }
+
+        exit_code, output = run_main(monkeypatch, capsys, json.dumps(payload))
+
+        assert exit_code == 0
+        decision = json.loads(output.out)
+        assert decision["decision"] == "block"
+        assert "complexity_probe.py" in decision["reason"]
+
+    def test_a_pass_prints_nothing_on_stdout(self, transcript, monkeypatch, capsys):
+        payload = {"transcript_path": transcript(prompt()), "cwd": "/repo"}
+
+        exit_code, output = run_main(monkeypatch, capsys, json.dumps(payload))
+
+        assert exit_code == 0
+        assert output.out == ""
+
+    @pytest.mark.parametrize("stdin_text", ["", "not json", "[]", '"a string"'])
+    def test_unusable_input_passes(self, monkeypatch, capsys, stdin_text):
+        exit_code, output = run_main(monkeypatch, capsys, stdin_text)
+
+        assert exit_code == 0
+        assert output.out == ""
+
+    def test_a_crash_inside_the_hook_passes_and_is_reported(
+        self, transcript, monkeypatch, capsys
+    ):
+        def explode(cwd):
+            raise RuntimeError("boom")
+
+        payload = {
+            "transcript_path": transcript(prompt(), assistant(edit("src/a.py"))),
+            "cwd": "/repo",
+        }
+        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+        monkeypatch.setattr(cycle_gate_silence, "current_branch", explode)
+
+        exit_code = cycle_gate_silence.main()
+        output = capsys.readouterr()
+
+        assert exit_code == 0
+        assert output.out == ""
+        assert "boom" in output.err
+
+
+def run(*args, cwd):
+    completed = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+    assert completed.returncode == 0, f"{args} failed: {completed.stderr}"
+    return completed.stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig-none"))
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(tmp_path / "gitconfig-none"))
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
+    work = tmp_path / "work"
+    work.mkdir()
+    run("git", "init", "--initial-branch=main", cwd=work)
+    (work / "README.md").write_text("seed\n")
+    run("git", "add", "README.md", cwd=work)
+    run("git", "commit", "-m", "seed", cwd=work)
+    return work
+
+
+class TestTheBranchIsReadFromGit:
+    def test_a_tdd_branch(self, repo):
+        run("git", "switch", "-c", "tdd/partial-payments", cwd=repo)
+
+        assert cycle_gate_silence.current_branch(str(repo)) == "tdd/partial-payments"
+
+    def test_not_a_repository(self, tmp_path):
+        assert cycle_gate_silence.current_branch(str(tmp_path)) is None
+
+    def test_a_directory_that_does_not_exist(self, tmp_path):
+        assert cycle_gate_silence.current_branch(str(tmp_path / "gone")) is None
+
+
+def declared_command():
+    declaration = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))
+    hooks = [
+        hook
+        for group in declaration["hooks"]["Stop"]
+        for hook in group["hooks"]
+        if "cycle_gate_silence.py" in hook["command"]
+    ]
+    assert len(hooks) == 1, hooks
+    return hooks[0]
+
+
+class TestTheShippedDeclaration:
+    def test_it_goes_through_the_launcher_with_both_paths_quoted(self):
+        command = declared_command()["command"]
+
+        assert command.startswith('sh "${CLAUDE_PLUGIN_ROOT}/bin/mente-python"')
+        assert '"${CLAUDE_PLUGIN_ROOT}/hooks/cycle_gate_silence.py"' in command
+
+    def test_the_declared_timeout_mirrors_the_modules_own(self):
+        assert declared_command()["timeout"] == cycle_gate_silence.HOOK_TIMEOUT_SECONDS
+        assert (
+            cycle_gate_silence.GIT_TIMEOUT_SECONDS
+            < cycle_gate_silence.HOOK_TIMEOUT_SECONDS
+        )
+
+    def test_the_session_start_hook_is_still_declared(self):
+        declaration = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))
+
+        assert "merged_branch.py" in json.dumps(declaration["hooks"]["SessionStart"])
+
+    def test_the_declared_command_blocks_a_silent_cycle_end_to_end(
+        self, repo, transcript
+    ):
+        run("git", "switch", "-c", "tdd/partial-payments", cwd=repo)
+        argv = shlex.split(
+            declared_command()["command"].replace(
+                "${CLAUDE_PLUGIN_ROOT}", str(PLUGIN_ROOT)
+            )
+        )
+        payload = {
+            "hook_event_name": "Stop",
+            "cwd": str(repo),
+            "transcript_path": transcript(prompt(), assistant(edit("src/a.py"))),
+            "stop_hook_active": False,
+        }
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if key != cycle_gate_silence.SWITCH
+        }
+
+        completed = subprocess.run(
+            argv,
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            cwd=repo,
+            env=environment,
+        )
+
+        assert completed.returncode == 0, completed.stderr
+        assert json.loads(completed.stdout)["decision"] == "block"
