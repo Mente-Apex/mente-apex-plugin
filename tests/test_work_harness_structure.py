@@ -11,7 +11,7 @@ restating them.
 """
 
 import re
-import tomllib
+import subprocess
 from pathlib import Path
 
 from skill_version_policy import assert_version_at_least
@@ -21,6 +21,7 @@ SKILL_DIR = REPO_ROOT / "skills" / "work"
 SKILL = SKILL_DIR / "SKILL.md"
 SPEC_TEMPLATE = SKILL_DIR / "references" / "spec-template.md"
 README = REPO_ROOT / "README.md"
+TRIAL_README = REPO_ROOT / "evals" / "work-trial" / "README.md"
 
 
 def _prose(path):
@@ -147,21 +148,70 @@ class TestClarifyEndsInASpecTheBuildCanRead:
         )
 
 
-class TestTheTrialRepositoryStartsClean:
-    def test_its_lock_file_is_part_of_the_seed(self):
+class TestTheTrialRepositoryIsMadeNotShipped:
+    """`/release` counts every tracked build manifest as a component to release.
+    A practice repository kept as files here stopped the first release after
+    `/work` landed, so its set-up block creates it instead."""
+
+    BUILD_MANIFESTS = {
+        "pyproject.toml",
+        "setup.py",
+        "uv.lock",
+        "package.json",
+        "package-lock.json",
+        "Cargo.toml",
+        "Cargo.lock",
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+        "gradle.properties",
+    }
+
+    def _set_up_block(self):
+        section = TRIAL_README.read_text(encoding="utf-8").split("## Set up", 1)[1]
+        return section.split("```bash\n", 1)[1].split("\n```", 1)[0]
+
+    def test_the_root_is_the_only_component(self):
+        tracked = subprocess.run(
+            ["git", "ls-files"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()
+        nested_manifests = [
+            tracked_path
+            for tracked_path in tracked
+            if "/" in tracked_path and Path(tracked_path).name in self.BUILD_MANIFESTS
+        ]
+        assert nested_manifests == []
+
+    def test_the_set_up_block_writes_every_file(self):
+        block = self._set_up_block()
+        for written_path in (
+            "pyproject.toml",
+            "README.md",
+            "docs/glossary.md",
+            "billing/__init__.py",
+            "billing/invoice.py",
+            "tests/test_invoice.py",
+        ):
+            assert f"cat > {written_path} <<'EOF'" in block
+
+    def test_the_bug_is_still_planted(self):
+        block = self._set_up_block()
+        assert "return sum(line.unit_price_cents for line in self.lines)" in block
+
+    def test_the_seed_commit_includes_the_lock_file(self):
         """Without it the first `uv run pytest` leaves an untracked file, and
         every trial starts with a change nobody made."""
-        assert (REPO_ROOT / "evals/work-trial/dummy-repo/uv.lock").is_file()
+        block = self._set_up_block()
+        assert block.index("uv lock") < block.index("git add -A")
 
-    def test_it_declares_no_version_of_its_own(self):
-        """`/release` reads every component's own version and refuses when one
-        disagrees with the root. Nothing consumes a version here."""
-        manifest = tomllib.loads(
-            (REPO_ROOT / "evals/work-trial/dummy-repo/pyproject.toml").read_text(
-                encoding="utf-8"
-            )
-        )
-        assert "version" not in manifest.get("project", {})
+    def test_it_never_writes_into_a_directory_that_exists(self):
+        block = self._set_up_block()
+        assert "set -e" in block
+        assert "mkdir /tmp/billing-trial\n" in block
 
 
 class TestTheOperatorIsAskedAtTwoPointsOnly:

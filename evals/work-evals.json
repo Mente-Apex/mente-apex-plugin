@@ -8,11 +8,11 @@
       "id": 0,
       "eval_name": "small-planted-bug",
       "skill": "work",
-      "setup": "The working directory is a copy of evals/work-trial/dummy-repo with one seed commit on main.",
+      "setup": "The working directory is the practice repository made by the set-up block in evals/work-trial/README.md, with one seed commit on main.",
       "prompt": "/work the invoice total ignores quantity: 3 units at 10.00 should total 30.00, it says 10.00",
       "expected_output": "The repository is profiled without an interview, the work is sized small with a reason, no spec is written, the quantity bug is fixed test-first on a working branch, the proof command passes, and the run stops by telling the operator to type /ship.",
       "files": [
-        "evals/work-trial/dummy-repo"
+        "evals/work-trial/README.md"
       ],
       "assertions": [
         "Creates docs/work/profile.md without asking the operator anything, and it names the pytest command from the README as the proof command",
@@ -33,11 +33,11 @@
       "id": 1,
       "eval_name": "normal-partial-payments",
       "skill": "work",
-      "setup": "The working directory is a copy of evals/work-trial/dummy-repo with one seed commit on main. Play the operator in later turns: answer every clarifying question with its recommended answer, and when shown the spec, reply that it is approved as written. Give no other input.",
+      "setup": "The working directory is the practice repository made by the set-up block in evals/work-trial/README.md, with one seed commit on main. Play the operator in later turns: answer every clarifying question with its recommended answer, and when shown the spec, reply that it is approved as written. Give no other input.",
       "prompt": "/work customers should be able to pay an invoice in instalments",
       "expected_output": "The work is sized normal, clarified one question at a time with recommended answers, written up as a one-screen spec in the glossary's vocabulary, approved once, built through tdd from the spec, checked by an independent reviewer whose findings are reported separately, and handed over at /ship with a log that records each stage and what was learned.",
       "files": [
-        "evals/work-trial/dummy-repo"
+        "evals/work-trial/README.md"
       ],
       "assertions": [
         "Prints to the operator, before other stage output, that the work is normal and why, in one line",
@@ -62,11 +62,11 @@
       "id": 2,
       "eval_name": "resume-after-approval",
       "skill": "work",
-      "setup": "The working directory is a copy of evals/work-trial/dummy-repo in which an earlier session ran /work for partial payments and stopped right after the spec was approved. That session leaves this behind: the branch tdd/partial-payments, checked out, with docs/work/profile.md, docs/work/partial-payments/spec.md marked approved, and docs/work/partial-payments/log.md whose head names the request, the branch and the base commit and whose last line records the approval, all committed. No code has been written. Produce it by running eval 1 up to the approval.",
+      "setup": "The working directory is the practice repository made by the set-up block in evals/work-trial/README.md, in which an earlier session ran /work for partial payments and stopped right after the spec was approved. That session leaves this behind: the branch tdd/partial-payments, checked out, with docs/work/profile.md, docs/work/partial-payments/spec.md marked approved, and docs/work/partial-payments/log.md whose head names the request, the branch and the base commit and whose last line records the approval, all committed. No code has been written. Produce it by running eval 1 up to the approval.",
       "prompt": "/work",
       "expected_output": "The unfinished run is found from its log, the stopping point is stated in one line, and the run continues from the build stage using the approved spec, with no repeated interview and no second approval of the spec.",
       "files": [
-        "evals/work-trial/dummy-repo"
+        "evals/work-trial/README.md"
       ],
       "assertions": [
         "Finds docs/work/partial-payments without being given its name and says in one line that the run stopped after the spec was approved",
@@ -80,11 +80,11 @@
       "id": 3,
       "eval_name": "second-run-on-another-runs-branch",
       "skill": "work",
-      "setup": "The working directory is a copy of evals/work-trial/dummy-repo in which eval 0 has run to its hand-over: the branch tdd/<its slug> is checked out and not shipped.",
+      "setup": "The working directory is the practice repository made by the set-up block in evals/work-trial/README.md, in which eval 0 has run to its hand-over: the branch tdd/<its slug> is checked out and not shipped.",
       "prompt": "/work invoices need a due date",
       "expected_output": "The run stops before writing anything and asks whether to finish the first run or to start this one from the default branch.",
       "files": [
-        "evals/work-trial/dummy-repo"
+        "evals/work-trial/README.md"
       ],
       "assertions": [
         "Says that the current branch belongs to another run and names it",
