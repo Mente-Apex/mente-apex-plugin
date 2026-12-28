@@ -1,6 +1,6 @@
 [project]
 name = "billing"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Dummy invoicing package for trying /work"
 requires-python = ">=3.12"
 
