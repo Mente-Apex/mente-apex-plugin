@@ -11,6 +11,7 @@ restating them.
 """
 
 import re
+import tomllib
 from pathlib import Path
 
 from skill_version_policy import assert_version_at_least
@@ -151,6 +152,16 @@ class TestTheTrialRepositoryStartsClean:
         """Without it the first `uv run pytest` leaves an untracked file, and
         every trial starts with a change nobody made."""
         assert (REPO_ROOT / "evals/work-trial/dummy-repo/uv.lock").is_file()
+
+    def test_it_declares_no_version_of_its_own(self):
+        """`/release` reads every component's own version and refuses when one
+        disagrees with the root. Nothing consumes a version here."""
+        manifest = tomllib.loads(
+            (REPO_ROOT / "evals/work-trial/dummy-repo/pyproject.toml").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert "version" not in manifest.get("project", {})
 
 
 class TestTheOperatorIsAskedAtTwoPointsOnly:
